@@ -34,6 +34,13 @@ public class MailGUI implements Listener {
     }
     private final Map<UUID, PendingMail> pendingMails = new HashMap<>();
     private final Map<UUID, Integer> adminPages = new HashMap<>();
+    /** 管理員總表上每一格對應的群發群組（不是群組時為 null）。 */
+    private final Map<UUID, String[]> adminBatchSlots = new HashMap<>();
+    private BatchGUI batch;
+
+    void setBatchGUI(BatchGUI batch) {
+        this.batch = batch;
+    }
     private final Map<UUID, Boolean> adminSafetyLock = new HashMap<>();
     private final Map<UUID, Integer> chatEditMail = new HashMap<>();
     private final Set<UUID> isRefreshing = new HashSet<>();
@@ -55,7 +62,7 @@ public class MailGUI implements Listener {
         return color(msg);
     }
 
-    private String getSenderDisplayName(java.util.UUID senderUUID) {
+    String getSenderDisplayName(java.util.UUID senderUUID) {
         if (senderUUID.equals(new java.util.UUID(0L, 0L))) {
             String rawName = plugin.getConfig().getString("system-sender-name", "&4[伺服器]");
             return LegacyComponentSerializer.legacySection().serialize(
@@ -66,7 +73,7 @@ public class MailGUI implements Listener {
         return name != null ? name : "未知玩家 (" + senderUUID.toString().substring(0, 8) + ")";
     }
 
-    private String getReceiverDisplayName(java.util.UUID receiverUUID) {
+    String getReceiverDisplayName(java.util.UUID receiverUUID) {
         if (receiverUUID.equals(new java.util.UUID(0L, 0L))) {
             return "§a[全服玩家]";
         }
@@ -659,6 +666,11 @@ public class MailGUI implements Listener {
             event.setCancelled(true);
             int slot = event.getRawSlot();
             if (slot >= 0 && slot < 45) {
+                String[] batches = adminBatchSlots.get(player.getUniqueId());
+                if (batches != null && batches[slot] != null && batch != null && player.hasPermission(BatchGUI.PERMISSION)) {
+                    batch.openList(player, batches[slot], 0);
+                    return;
+                }
                 ItemStack clickedItem = event.getCurrentItem();
                 if (clickedItem != null && clickedItem.getType() == Material.WRITTEN_BOOK) {
                     ItemMeta meta = clickedItem.getItemMeta();
@@ -964,47 +976,83 @@ public class MailGUI implements Listener {
         }
     }
 
+    /** 管理員總表：同一次群發的郵件合併成一個箱子（點開是群組列表），其他郵件一封一格。 */
     public void openAdminMainMenu(Player player, int page) {
         adminPages.put(player.getUniqueId(), page);
         plugin.getDb().getAllMails().thenAccept(mails -> {
+            // 分組在背景執行緒做，主執行緒只放物品
+            List<Object> entries = new ArrayList<>();
+            Map<String, List<MailData>> groups = new java.util.LinkedHashMap<>();
+            for (MailData m : mails) {
+                if (m.batchId() == null) {
+                    entries.add(m);
+                    continue;
+                }
+                List<MailData> g = groups.get(m.batchId());
+                if (g == null) {
+                    g = new ArrayList<>();
+                    groups.put(m.batchId(), g);
+                    entries.add(m.batchId());
+                }
+                g.add(m);
+            }
             Bukkit.getScheduler().runTask(plugin, () -> {
                 Inventory inv = CmailHolder.createInventory(54, color("&9管理員 - 所有郵件"));
-                
+
                 int start = page * 45;
-                int end = Math.min(start + 45, mails.size());
-                
+                int end = Math.min(start + 45, entries.size());
+                String[] slotBatch = new String[45];
+
                 java.text.SimpleDateFormat sdf = new java.text.SimpleDateFormat("yyyy/MM/dd HH:mm:ss");
-                
+
                 for (int i = start; i < end; i++) {
-                    MailData mail = mails.get(i);
+                    Object entry = entries.get(i);
+                    List<MailData> group = entry instanceof String b ? groups.get(b) : null;
+                    MailData mail = group != null ? group.get(0) : (MailData) entry;
+                    if (group != null && group.size() > 1) {
+                        long unclaimed = group.stream().filter(m -> m.attachments().stream()
+                                .anyMatch(item -> item != null && item.getType() != Material.AIR)).count();
+                        long returned = group.stream().filter(MailData::returned).count();
+                        slotBatch[i - start] = mail.batchId();
+                        inv.setItem(i - start, createItem(Material.CHEST, "&6群發郵件 &f(" + group.size() + " 封)",
+                                "&7發送者: &e" + getSenderDisplayName(mail.sender()),
+                                "&7內容: &f" + mail.message(),
+                                "&7還有附件未領: &e" + unclaimed + " &7封",
+                                "&7已退回: &c" + returned + " &7封",
+                                "&7時間: &7" + sdf.format(new Date(mail.timestamp())),
+                                "",
+                                "&e點擊開啟群組（批量修改、刪除）"));
+                        continue;
+                    }
                     String senderName = getSenderDisplayName(mail.sender());
                     String receiverName = getReceiverDisplayName(mail.receiver());
-                    
+
                     ItemStack mailItem = createItem(Material.WRITTEN_BOOK, "&f郵件 ID: " + mail.id(),
                             "&7發送者: &e" + senderName,
                             "&7接收者: &e" + receiverName,
                             "&7內容: &f" + mail.message(),
                             "&7附件數量: &b" + mail.attachments().stream().filter(item -> item != null && item.getType() != Material.AIR).count(),
-                            "&7狀態: " + (mail.isRead() ? "&8已讀" : "&a未讀"),
+                            "&7狀態: " + (mail.returned() ? "&c已退回" : mail.isRead() ? "&8已讀" : "&a未讀"),
                             "&7時間: &7" + sdf.format(new Date(mail.timestamp())),
                             "",
                             "&e點擊進入預覽與編輯");
-                    inv.addItem(mailItem);
+                    inv.setItem(i - start, mailItem);
                 }
-                
+                adminBatchSlots.put(player.getUniqueId(), slotBatch);
+
                 ItemStack bg = createItem(Material.BLACK_STAINED_GLASS_PANE, " ");
                 for (int i = 45; i < 54; i++) {
                     inv.setItem(i, bg);
                 }
-                
+
                 if (page > 0) {
                     inv.setItem(45, createItem(Material.ARROW, "&e上一頁"));
                 }
                 inv.setItem(49, createItem(Material.PAPER, "&b第 " + (page + 1) + " 頁"));
-                                if (end < mails.size()) {
+                if (end < entries.size()) {
                     inv.setItem(53, createItem(Material.ARROW, "&e下一頁"));
                 }
-                
+
                 player.openInventory(inv);
                 playSound(player, "sounds.open-gui", "UI_TOAST_IN");
             });
@@ -1172,7 +1220,7 @@ public class MailGUI implements Listener {
         });
     }
 
-    private ItemStack createItem(Material m, String name, String... lore) {
+    ItemStack createItem(Material m, String name, String... lore) {
         ItemStack s = new ItemStack(m);
         ItemMeta meta = s.getItemMeta();
         if (meta != null) {
@@ -1187,7 +1235,7 @@ public class MailGUI implements Listener {
         return s;
     }
 
-    private Component color(String s) { return LegacyComponentSerializer.legacyAmpersand().deserialize(s); }
+    Component color(String s) { return LegacyComponentSerializer.legacyAmpersand().deserialize(s); }
 }
 
 

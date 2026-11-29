@@ -8,14 +8,18 @@ import org.yaml.snakeyaml.external.biz.base64Coder.Base64Coder;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
-import java.sql.*;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
 public class DatabaseManager {
-    private Connection connection;
+    private SqlStore sql;
     private final Cmail plugin; // 這裡改為 Cmail
 
     public DatabaseManager(Cmail plugin) { // 這裡改為 Cmail
@@ -23,46 +27,58 @@ public class DatabaseManager {
         init();
     }
 
+    /** 搬移順序。 */
+    static final List<String> TABLES = List.of("mails");
+
+    /**
+     * 開啟資料庫（config.yml 的 database：sqlite 預設，或 mysql）。
+     * 換資料庫類型時會先升級舊資料庫，再把郵件搬到新的資料庫。
+     */
     private void init() {
         try {
             if (!plugin.getDataFolder().exists()) plugin.getDataFolder().mkdirs();
-            connection = DriverManager.getConnection("jdbc:sqlite:" + plugin.getDataFolder() + "/mails.db");
-            try (Statement s = connection.createStatement()) {
-                s.execute("CREATE TABLE IF NOT EXISTS mails (" +
-                        "id INTEGER PRIMARY KEY AUTOINCREMENT," +
-                        "sender TEXT, receiver TEXT, message TEXT, items TEXT, " +
-                        "original_items TEXT, timestamp LONG, is_read INTEGER DEFAULT 0)");
-                
-                try {
-                    s.execute("ALTER TABLE mails ADD COLUMN original_items TEXT");
-                    org.bukkit.Bukkit.getConsoleSender().sendMessage("§e[Cmail] §a[SQLite] 成功升級資料庫：新增 original_items 欄位。");
-                } catch (SQLException ignored) {}
-                
-                org.bukkit.Bukkit.getConsoleSender().sendMessage("§e[Cmail] §a[SQLite] 成功連接至數據庫 mails.db 並完成初始化。");
-            }
-        } catch (SQLException e) { 
-            org.bukkit.Bukkit.getConsoleSender().sendMessage("§e[Cmail] §c[SQLite] 數據庫初始化失敗！錯誤資訊:");
-            e.printStackTrace(); 
+            SqlStore.Settings settings = SqlStore.Settings.load(plugin,
+                    plugin.getConfig().getConfigurationSection("database"), "mails.db", "cmail_");
+            sql = SqlStore.openAndMigrate(plugin, settings, TABLES, DatabaseManager::schema);
+            plugin.getLogger().info("已連接資料庫（" + settings.type().key() + "：" + settings.describe() + "）");
+        } catch (SQLException e) {
+            plugin.getLogger().severe("資料庫初始化失敗：" + e.getMessage());
+            e.printStackTrace();
         }
     }
 
-    public void close() {
-        try {
-            if (connection != null && !connection.isClosed()) {
-                connection.close();
-                org.bukkit.Bukkit.getConsoleSender().sendMessage("§e[Cmail] §e[SQLite] 已成功關閉數據庫連接。");
-            }
-        } catch (SQLException e) { 
-            org.bukkit.Bukkit.getConsoleSender().sendMessage("§e[Cmail] §c[SQLite] 關閉數據庫連接時出錯:");
-            e.printStackTrace(); 
+    /** 建立與升級資料表（可重複執行）。 */
+    private static void schema(SqlStore db) throws SQLException {
+        db.execute("CREATE TABLE IF NOT EXISTS mails ("
+                + "id {id}, sender {key}, receiver {key}, message {text}, items {text}, "
+                + "original_items {text}, `timestamp` {int}, is_read {int} DEFAULT 0)");
+        db.addColumn("mails", "original_items", "{text}");
+        // 6.6.0：群發郵件的群組編號、是否被退回
+        db.addColumn("mails", "batch_id", "{key}");
+        db.addColumn("mails", "returned", "{int} NOT NULL DEFAULT 0");
+        db.createIndex("mails_receiver", "mails", "receiver", false);
+        db.createIndex("mails_batch", "mails", "batch_id", false);
+    }
+
+    /** 目前的連線（MySQL 斷線時自動重連；只在 synchronized 區塊內使用）。 */
+    private Connection conn() throws SQLException {
+        if (sql == null) throw new SQLException("資料庫未開啟");
+        return sql.connection();
+    }
+
+    /** 關閉連線（等進行中的資料庫工作結束）。 */
+    public synchronized void close() {
+        if (sql != null) {
+            sql.close();
+            plugin.getLogger().info("已關閉資料庫連線。");
         }
     }
 
     public CompletableFuture<Void> saveMail(UUID sender, UUID receiver, String msg, List<ItemStack> items) {
         return CompletableFuture.runAsync(() -> {
             synchronized (this) {
-                String sql = "INSERT INTO mails (sender, receiver, message, items, original_items, timestamp) VALUES (?,?,?,?,?,?)";
-                try (PreparedStatement ps = connection.prepareStatement(sql)) {
+                String sql = "INSERT INTO mails (sender, receiver, message, items, original_items, `timestamp`) VALUES (?,?,?,?,?,?)";
+                try (PreparedStatement ps = conn().prepareStatement(sql)) {
                     ps.setString(1, sender.toString());
                     ps.setString(2, receiver.toString());
                     ps.setString(3, msg);
@@ -86,7 +102,7 @@ public class DatabaseManager {
                 List<MailData> list = new ArrayList<>();
                 String sql = onlyUnread ? "SELECT * FROM mails WHERE receiver = ? AND is_read = 0 ORDER BY id DESC"
                         : "SELECT * FROM mails WHERE receiver = ? ORDER BY id DESC";
-                try (PreparedStatement ps = connection.prepareStatement(sql)) {
+                try (PreparedStatement ps = conn().prepareStatement(sql)) {
                     ps.setString(1, receiver.toString());
                     try (ResultSet rs = ps.executeQuery()) {
                         while (rs.next()) {
@@ -94,7 +110,8 @@ public class DatabaseManager {
                             List<ItemStack> origItems = (origItemsStr != null) ? deserializeItems(origItemsStr) : deserializeItems(rs.getString("items"));
                             list.add(new MailData(rs.getInt("id"), UUID.fromString(rs.getString("sender")),
                                     receiver, rs.getString("message"), deserializeItems(rs.getString("items")),
-                                    origItems, rs.getLong("timestamp"), rs.getInt("is_read") == 1));
+                                    origItems, rs.getLong("timestamp"), rs.getInt("is_read") == 1,
+                                    rs.getString("batch_id"), rs.getInt("returned") == 1));
                         }
                     }
                 } catch (Exception e) { 
@@ -109,7 +126,7 @@ public class DatabaseManager {
     public void markAsRead(int id) {
         CompletableFuture.runAsync(() -> {
             synchronized (this) {
-                try (PreparedStatement ps = connection.prepareStatement("UPDATE mails SET is_read = 1 WHERE id = ?")) {
+                try (PreparedStatement ps = conn().prepareStatement("UPDATE mails SET is_read = 1 WHERE id = ?")) {
                     ps.setInt(1, id);
                     ps.executeUpdate();
                     org.bukkit.Bukkit.getConsoleSender().sendMessage("§e[Cmail] §a[Mail] 郵件標記為已讀成功 (ID: " + id + ")");
@@ -126,7 +143,7 @@ public class DatabaseManager {
             synchronized (this) {
                 List<MailData> list = new ArrayList<>();
                 String sql = "SELECT * FROM mails ORDER BY id DESC";
-                try (PreparedStatement ps = connection.prepareStatement(sql);
+                try (PreparedStatement ps = conn().prepareStatement(sql);
                      ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
                         String origItemsStr = rs.getString("original_items");
@@ -134,7 +151,7 @@ public class DatabaseManager {
                         list.add(new MailData(rs.getInt("id"), UUID.fromString(rs.getString("sender")),
                                 UUID.fromString(rs.getString("receiver")), rs.getString("message"),
                                 deserializeItems(rs.getString("items")), origItems, rs.getLong("timestamp"),
-                                rs.getInt("is_read") == 1));
+                                rs.getInt("is_read") == 1, rs.getString("batch_id"), rs.getInt("returned") == 1));
                     }
                 } catch (Exception e) { 
                     org.bukkit.Bukkit.getConsoleSender().sendMessage("§e[Cmail] §c[Mail] 讀取所有郵件時出錯:");
@@ -149,7 +166,7 @@ public class DatabaseManager {
         return CompletableFuture.runAsync(() -> {
             synchronized (this) {
                 String sql = "UPDATE mails SET message = ?, items = ? WHERE id = ?";
-                try (PreparedStatement ps = connection.prepareStatement(sql)) {
+                try (PreparedStatement ps = conn().prepareStatement(sql)) {
                     ps.setString(1, newMsg);
                     ps.setString(2, serializeItems(newItems));
                     ps.setInt(3, id);
@@ -182,7 +199,7 @@ public class DatabaseManager {
         return CompletableFuture.supplyAsync(() -> {
             synchronized (this) {
                 List<Integer> ids = new ArrayList<>();
-                try (PreparedStatement ps = connection.prepareStatement("SELECT id FROM mails WHERE receiver = ?")) {
+                try (PreparedStatement ps = conn().prepareStatement("SELECT id FROM mails WHERE receiver = ?")) {
                     ps.setString(1, receiver.toString());
                     try (ResultSet rs = ps.executeQuery()) {
                         while (rs.next()) {
@@ -204,7 +221,7 @@ public class DatabaseManager {
 
     private List<ItemStack> claimLocked(int id, UUID receiver, int index) {
         List<ItemStack> taken = new ArrayList<>();
-        try (PreparedStatement ps = connection.prepareStatement("SELECT items FROM mails WHERE id = ? AND receiver = ?")) {
+        try (PreparedStatement ps = conn().prepareStatement("SELECT items FROM mails WHERE id = ? AND receiver = ?")) {
             ps.setInt(1, id);
             ps.setString(2, receiver.toString());
             List<ItemStack> items;
@@ -228,7 +245,7 @@ public class DatabaseManager {
                 return taken;
             }
             boolean empty = items.stream().allMatch(it -> it == null || it.getType() == Material.AIR);
-            try (PreparedStatement up = connection.prepareStatement(
+            try (PreparedStatement up = conn().prepareStatement(
                     "UPDATE mails SET items = ?, is_read = CASE WHEN ? THEN 1 ELSE is_read END WHERE id = ?")) {
                 up.setString(1, serializeItems(empty ? new ArrayList<>() : items));
                 up.setBoolean(2, empty);
@@ -248,7 +265,7 @@ public class DatabaseManager {
         return CompletableFuture.runAsync(() -> {
             synchronized (this) {
                 String sql = "DELETE FROM mails WHERE id = ?";
-                try (PreparedStatement ps = connection.prepareStatement(sql)) {
+                try (PreparedStatement ps = conn().prepareStatement(sql)) {
                     ps.setInt(1, id);
                     ps.executeUpdate();
                     org.bukkit.Bukkit.getConsoleSender().sendMessage("§e[Cmail] §a[Mail] 成功刪除郵件 (ID: " + id + ")");
@@ -264,7 +281,7 @@ public class DatabaseManager {
         return CompletableFuture.runAsync(() -> {
             synchronized (this) {
                 String selectSql = "SELECT sender, receiver, message FROM mails WHERE id = ?";
-                try (PreparedStatement ps = connection.prepareStatement(selectSql)) {
+                try (PreparedStatement ps = conn().prepareStatement(selectSql)) {
                     ps.setInt(1, id);
                     try (ResultSet rs = ps.executeQuery()) {
                         if (rs.next()) {
@@ -274,8 +291,8 @@ public class DatabaseManager {
                             
                             String newMsg = originalMsg.startsWith("[退回] ") ? originalMsg : "[退回] " + originalMsg;
                             
-                            String updateSql = "UPDATE mails SET sender = ?, receiver = ?, message = ?, is_read = 0, timestamp = ? WHERE id = ?";
-                            try (PreparedStatement ups = connection.prepareStatement(updateSql)) {
+                            String updateSql = "UPDATE mails SET sender = ?, receiver = ?, message = ?, is_read = 0, `timestamp` = ?, returned = 1 WHERE id = ?";
+                            try (PreparedStatement ups = conn().prepareStatement(updateSql)) {
                                 ups.setString(1, originalReceiver);
                                 ups.setString(2, originalSender);
                                 ups.setString(3, newMsg);
@@ -310,10 +327,12 @@ public class DatabaseManager {
     }
 
     private synchronized void insertBatch(UUID sender, java.util.Collection<UUID> receivers, String msg, List<ItemStack> items, String label) {
-        String sql = "INSERT INTO mails (sender, receiver, message, items, original_items, timestamp) VALUES (?,?,?,?,?,?)";
+        String sql = "INSERT INTO mails (sender, receiver, message, items, original_items, `timestamp`, batch_id) VALUES (?,?,?,?,?,?,?)";
+        // 群發的郵件共用一個群組編號，管理介面會合併成一包
+        String batchId = receivers.size() > 1 ? UUID.randomUUID().toString() : null;
         try {
-            connection.setAutoCommit(false);
-            try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            conn().setAutoCommit(false);
+            try (PreparedStatement ps = conn().prepareStatement(sql)) {
                 String serialized = serializeItems(items);
                 long time = System.currentTimeMillis();
                 for (UUID receiver : receivers) {
@@ -323,16 +342,17 @@ public class DatabaseManager {
                     ps.setString(4, serialized);
                     ps.setString(5, serialized);
                     ps.setLong(6, time);
+                    ps.setString(7, batchId);
                     ps.addBatch();
                 }
                 ps.executeBatch();
-                connection.commit();
+                conn().commit();
                 org.bukkit.Bukkit.getConsoleSender().sendMessage("§e[Cmail] §a[Mail] " + label + "發送成功！");
             } catch (Exception e) {
-                connection.rollback();
+                conn().rollback();
                 throw e;
             } finally {
-                connection.setAutoCommit(true);
+                conn().setAutoCommit(true);
             }
         } catch (Exception e) {
             org.bukkit.Bukkit.getConsoleSender().sendMessage("§e[Cmail] §c[Mail] 發送" + label + "時出錯:");
@@ -340,13 +360,157 @@ public class DatabaseManager {
         }
     }
 
+    // ---------- 群發群組（管理員） ----------
+
+    /** 群組裡的所有郵件（含已退回的）。 */
+    public CompletableFuture<List<MailData>> getBatchMails(String batchId) {
+        return CompletableFuture.supplyAsync(() -> {
+            synchronized (this) {
+                List<MailData> list = new ArrayList<>();
+                try (PreparedStatement ps = conn().prepareStatement("SELECT * FROM mails WHERE batch_id = ? ORDER BY id")) {
+                    ps.setString(1, batchId);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            String origItemsStr = rs.getString("original_items");
+                            List<ItemStack> items = deserializeItems(rs.getString("items"));
+                            list.add(new MailData(rs.getInt("id"), UUID.fromString(rs.getString("sender")),
+                                    UUID.fromString(rs.getString("receiver")), rs.getString("message"), items,
+                                    origItemsStr != null ? deserializeItems(origItemsStr) : items,
+                                    rs.getLong("timestamp"), rs.getInt("is_read") == 1,
+                                    rs.getString("batch_id"), rs.getInt("returned") == 1));
+                        }
+                    }
+                } catch (Exception e) {
+                    plugin.getLogger().warning("讀取群組郵件失敗：" + e.getMessage());
+                }
+                return list;
+            }
+        });
+    }
+
+    /** 群組全部改成新的文字內容，回傳修改的封數。 */
+    public CompletableFuture<Integer> updateBatchMessage(String batchId, String message) {
+        return CompletableFuture.supplyAsync(() -> {
+            synchronized (this) {
+                try (PreparedStatement ps = conn().prepareStatement("UPDATE mails SET message = ? WHERE batch_id = ?")) {
+                    ps.setString(1, message);
+                    ps.setString(2, batchId);
+                    return ps.executeUpdate();
+                } catch (SQLException e) {
+                    plugin.getLogger().warning("修改群組內容失敗：" + e.getMessage());
+                    return 0;
+                }
+            }
+        });
+    }
+
+    /**
+     * 覆蓋群組附件，回傳修改的封數。
+     *
+     * @param onlyUntouched true = 只改「沒動作」的郵件（附件沒被領過、沒被退回）；false = 全部覆蓋（領過的人可以再領）
+     */
+    public CompletableFuture<Integer> updateBatchAttachments(String batchId, List<ItemStack> items, boolean onlyUntouched) {
+        return CompletableFuture.supplyAsync(() -> {
+            synchronized (this) {
+                try {
+                    String data = serializeItems(items);
+                    List<Integer> ids = new ArrayList<>();
+                    try (PreparedStatement ps = conn().prepareStatement(
+                            "SELECT id, items, original_items, returned FROM mails WHERE batch_id = ?")) {
+                        ps.setString(1, batchId);
+                        try (ResultSet rs = ps.executeQuery()) {
+                            while (rs.next()) {
+                                if (!onlyUntouched || (rs.getInt("returned") == 0
+                                        && untouched(rs.getString("items"), rs.getString("original_items")))) {
+                                    ids.add(rs.getInt("id"));
+                                }
+                            }
+                        }
+                    }
+                    if (ids.isEmpty()) return 0;
+                    Connection c = conn();
+                    c.setAutoCommit(false);
+                    try (PreparedStatement up = c.prepareStatement("UPDATE mails SET items = ?, original_items = ? WHERE id = ?")) {
+                        for (int id : ids) {
+                            up.setString(1, data);
+                            up.setString(2, data);
+                            up.setInt(3, id);
+                            up.addBatch();
+                        }
+                        up.executeBatch();
+                        c.commit();
+                    } catch (SQLException e) {
+                        c.rollback();
+                        throw e;
+                    } finally {
+                        c.setAutoCommit(true);
+                    }
+                    return ids.size();
+                } catch (Exception e) {
+                    plugin.getLogger().warning("覆蓋群組附件失敗：" + e.getMessage());
+                    return 0;
+                }
+            }
+        });
+    }
+
+    /** 附件沒被領過：現在的附件數量和寄出時一樣。 */
+    private boolean untouched(String items, String original) throws Exception {
+        long now = deserializeItems(items).stream().filter(i -> i != null && i.getType() != Material.AIR).count();
+        long orig = original == null ? now
+                : deserializeItems(original).stream().filter(i -> i != null && i.getType() != Material.AIR).count();
+        return now == orig;
+    }
+
+    /**
+     * 刪除群組郵件，回傳刪除的封數。
+     *
+     * @param onlyClaimed true = 只刪附件已經領完（或本來就沒有附件）的郵件
+     */
+    public CompletableFuture<Integer> deleteBatch(String batchId, boolean onlyClaimed) {
+        return CompletableFuture.supplyAsync(() -> {
+            synchronized (this) {
+                try {
+                    if (!onlyClaimed) {
+                        try (PreparedStatement ps = conn().prepareStatement("DELETE FROM mails WHERE batch_id = ?")) {
+                            ps.setString(1, batchId);
+                            return ps.executeUpdate();
+                        }
+                    }
+                    List<Integer> ids = new ArrayList<>();
+                    try (PreparedStatement ps = conn().prepareStatement("SELECT id, items FROM mails WHERE batch_id = ?")) {
+                        ps.setString(1, batchId);
+                        try (ResultSet rs = ps.executeQuery()) {
+                            while (rs.next()) {
+                                boolean empty = deserializeItems(rs.getString("items")).stream()
+                                        .allMatch(i -> i == null || i.getType() == Material.AIR);
+                                if (empty) ids.add(rs.getInt("id"));
+                            }
+                        }
+                    }
+                    try (PreparedStatement del = conn().prepareStatement("DELETE FROM mails WHERE id = ?")) {
+                        for (int id : ids) {
+                            del.setInt(1, id);
+                            del.addBatch();
+                        }
+                        del.executeBatch();
+                    }
+                    return ids.size();
+                } catch (Exception e) {
+                    plugin.getLogger().warning("刪除群組郵件失敗：" + e.getMessage());
+                    return 0;
+                }
+            }
+        });
+    }
+
     public CompletableFuture<Integer> cleanupExpiredMails(int days, boolean deleteUnread) {
         return CompletableFuture.supplyAsync(() -> {
             synchronized (this) {
                 long cutoffTime = System.currentTimeMillis() - (days * 24L * 3600L * 1000L);
                 List<Integer> idsToDelete = new ArrayList<>();
-                String selectSql = "SELECT id, items, is_read FROM mails WHERE timestamp < ?";
-                try (PreparedStatement ps = connection.prepareStatement(selectSql)) {
+                String selectSql = "SELECT id, items, is_read FROM mails WHERE `timestamp` < ?";
+                try (PreparedStatement ps = conn().prepareStatement(selectSql)) {
                     ps.setLong(1, cutoffTime);
                     try (ResultSet rs = ps.executeQuery()) {
                         while (rs.next()) {
@@ -388,8 +552,8 @@ public class DatabaseManager {
                 int deletedCount = 0;
                 String deleteSql = "DELETE FROM mails WHERE id = ?";
                 try {
-                    connection.setAutoCommit(false);
-                    try (PreparedStatement ps = connection.prepareStatement(deleteSql)) {
+                    conn().setAutoCommit(false);
+                    try (PreparedStatement ps = conn().prepareStatement(deleteSql)) {
                         for (int id : idsToDelete) {
                             ps.setInt(1, id);
                             ps.addBatch();
@@ -398,12 +562,12 @@ public class DatabaseManager {
                         for (int r : results) {
                             if (r >= 0 || r == Statement.SUCCESS_NO_INFO) deletedCount++;
                         }
-                        connection.commit();
+                        conn().commit();
                     } catch (Exception e) {
-                        connection.rollback();
+                        conn().rollback();
                         throw e;
                     } finally {
-                        connection.setAutoCommit(true);
+                        conn().setAutoCommit(true);
                     }
                 } catch (SQLException e) {
                     org.bukkit.Bukkit.getConsoleSender().sendMessage("§e[Cmail] §c[Cleanup] 刪除過期郵件時出錯:");

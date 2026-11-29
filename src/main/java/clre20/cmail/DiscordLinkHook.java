@@ -46,6 +46,10 @@ public final class DiscordLinkHook {
             java.util.Set<UUID> set = clre20.discordLink.api.DiscordLinkAPI.getLinkedPlayers(plugin);
             return CompletableFuture.completedFuture(new ArrayList<>(set));
         }
+        if (discordLinkUsesMysql(plugin)) {
+            return CompletableFuture.failedFuture(new IllegalStateException(
+                    "DiscordLink 使用 MySQL，需要 DiscordLink 插件啟用中才能讀取綁定名單"));
+        }
         File dbFile = resolveDatabaseFile(plugin);
         return CompletableFuture.supplyAsync(() -> {
             if (!dbFile.isFile()) {
@@ -69,6 +73,15 @@ public final class DiscordLinkHook {
             }
             return list;
         });
+    }
+
+    /** DiscordLink 的 database.type 是 mysql 時，沒有本機 SQLite 檔可以讀。 */
+    private static boolean discordLinkUsesMysql(Cmail plugin) {
+        Plugin discordLink = Bukkit.getPluginManager().getPlugin("DiscordLink");
+        File folder = discordLink != null ? discordLink.getDataFolder()
+                : new File(plugin.getDataFolder().getParentFile(), "DiscordLink");
+        String type = YamlConfiguration.loadConfiguration(new File(folder, "config.yml")).getString("database.type", "sqlite");
+        return "mysql".equalsIgnoreCase(type) || "mariadb".equalsIgnoreCase(type);
     }
 
     private static File resolveDatabaseFile(Cmail plugin) {

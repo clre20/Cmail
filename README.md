@@ -1,6 +1,6 @@
 # Cmail
 
-Cmail 是一款專為 Paper 26.3 (標準穩定版) (Minecraft 1.21.x+) 伺服器設計的虛擬郵件與禮包系統。本插件採用 SQLite 本地資料庫儲存郵件數據，並支援 Vault 經濟系統。具備完整的 NBT 道具保存能力，可供管理員打包禮包並進行批次指令分發，適用於伺服器道具發放與自動化商城整合。
+Cmail 是一款專為 Paper 26.3 (標準穩定版) (Minecraft 1.21.x+) 伺服器設計的虛擬郵件與禮包系統。本插件預設採用 SQLite 本地資料庫儲存郵件數據（也可改用 MySQL，換類型時啟動自動搬移舊資料），並支援 Vault 經濟系統。具備完整的 NBT 道具保存能力，可供管理員打包禮包並進行批次指令分發，適用於伺服器道具發放與自動化商城整合。
 
 
 > **版本檢查提示**：若伺服器有安裝 [HttpHub](https://github.com/clre20/HttpHub)，本插件自動由 HttpHub 集中處理版本檢查與管理員登入通知，避免各插件自開連線與背景執行緒。
@@ -17,6 +17,7 @@ Cmail 是一款專為 Paper 26.3 (標準穩定版) (Minecraft 1.21.x+) 伺服器
   * 提供 `consolesend` 與 `sendpack` 指令，可直接由控制台、RCON 或外部腳本調用以發送郵件與物品。
 * **管理員後台審查**：
   * 管理員可調閱全伺服器所有歷史信件。內建安全鎖機制，解鎖後始可修改信件內文、調整信件附件，並支援在確認後永久刪除郵件。
+  * 群發郵件（全服、已綁定 Discord 的玩家等）在後台合併成一個箱子，點開可查看每一封；可一次修改內容、覆蓋附件（全部或只覆蓋沒動作的）、刪除（全部或只刪已領完的）；被退回的郵件留在群組裡並標示「已退回」。
 * **Vault 經濟整合**：
   * 可啟用發信手續費與附件手續費，並在玩家寄信時顯示扣款確認界面。
 * **發信人自訂**：
@@ -26,7 +27,7 @@ Cmail 是一款專為 Paper 26.3 (標準穩定版) (Minecraft 1.21.x+) 伺服器
 * **DiscordLink 整合 (`link_dc_player` / `online_link_dc_player`)**：
   * 收件者填入 `link_dc_player`，即可一次寄信給所有已綁定 Discord 的玩家。
   * 收件者填入 `online_link_dc_player`，則只寄給已綁定 Discord 且目前在線上的玩家 (`link_dc_player` 的升級版，適合線上活動獎勵)。
-  * 名單在發送當下直接從 [DiscordLink](https://github.com/clre20/Discord-link-Minecraft-Plugin) 的 SQLite 資料庫以唯讀方式讀取，不需修改 DiscordLink，也不需開啟其 HTTP API。
+  * 名單優先透過 DiscordLink 的 API 取得；DiscordLink 沒有啟用時，才從它的 SQLite 資料庫以唯讀方式讀取（DiscordLink 使用 MySQL 時需要它啟用中）。
   * 資料庫位置會自動依照 DiscordLink 的 `config.yml` 中 `database.sqlite-file-name` 判斷 (預設 `plugins/DiscordLink/database.db`)。
   * 支援 `send`、`sendpack`、`consolesend` 三個指令，皆需 `cmail.admin` 權限。
 
@@ -114,7 +115,7 @@ cmail consolesend link_dc_player 綁定獎勵 DIAMOND:0:5
 
 > **Update Checker**: When [HttpHub](https://github.com/clre20/HttpHub) is installed, update checks and operator login alerts are handled centrally by HttpHub via virtual threads, preventing redundant background connections.
 
-Cmail is a virtual mail and gift package plugin designed specifically for Paper 26.3 (標準穩定版) (Minecraft 1.21.x+) servers. It utilizes a local SQLite database for persistent mail storage and seamlessly integrates with the Vault economy system. Featuring full NBT data preservation, it allows administrators to bundle items into gift packages and distribute them via batch console commands—ideal for reward distribution and automated webstore integrations.
+Cmail is a virtual mail and gift package plugin designed specifically for Paper 26.3 (標準穩定版) (Minecraft 1.21.x+) servers. It stores mail in a local SQLite database by default (MySQL is also supported, with automatic migration when switching) and seamlessly integrates with the Vault economy system. Featuring full NBT data preservation, it allows administrators to bundle items into gift packages and distribute them via batch console commands—ideal for reward distribution and automated webstore integrations.
 
 ## Features
 

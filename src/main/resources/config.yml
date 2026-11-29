@@ -121,3 +121,21 @@ messages:
     - "&a/cmail send link_dc_player [內容] &7- 寄給所有已綁定 Discord 的玩家 (管理員)"
     - "&a/cmail send online_link_dc_player [內容] &7- 寄給已綁定 Discord 且在線上的玩家 (管理員)"
     - "&e================================="
+
+# 資料庫
+database:
+  # sqlite（預設）或 mysql；改了要重開服才會生效
+  # 換類型後啟動時會先把舊資料庫升級到最新格式，再自動搬到新的資料庫（新的是空的才搬；舊資料保留當備份）
+  type: sqlite
+  # SQLite 檔名（在插件資料夾裡）
+  sqlite-file: mails.db
+  mysql:
+    host: localhost
+    port: 3306
+    database: minecraft
+    username: root
+    password: ""
+    # 資料表名稱前綴（多個插件共用同一個資料庫時用來區分）
+    table-prefix: cmail_
+    # 額外的連線參數
+    properties: "useSSL=false&characterEncoding=utf8&serverTimezone=UTC"
