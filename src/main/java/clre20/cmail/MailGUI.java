@@ -39,6 +39,8 @@ public class MailGUI implements Listener {
     private final Set<UUID> isRefreshing = new HashSet<>();
     private final Map<UUID, Integer> inboxPages = new HashMap<>();
     private final Map<UUID, String> activePackEditors = new HashMap<>();
+    /** 正在領取附件的玩家：資料庫確認前不接受第二次領取。 */
+    private final Set<UUID> claiming = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     public MailGUI(Cmail plugin) { this.plugin = plugin; }
 
@@ -350,7 +352,8 @@ public class MailGUI implements Listener {
 
     @EventHandler
     public void onClick(InventoryClickEvent event) {
-        Player player = (Player) event.getWhoClicked();
+        if (!(event.getView().getTopInventory().getHolder(false) instanceof CmailHolder)) return;
+        if (!(event.getWhoClicked() instanceof Player player)) return;
         if (event.getView().title() == null) return;
         String title = LegacyComponentSerializer.legacySection().serialize(event.getView().title());
 
@@ -463,50 +466,31 @@ public class MailGUI implements Listener {
                 int page = inboxPages.getOrDefault(player.getUniqueId(), 0);
                 openInbox(player, page + 1);
             } else if (slot == 47) {
-                // 一鍵領取所有附件
+                // 一鍵領取所有附件：先在背景數附件、回主執行緒檢查空間，再由資料庫原子領取
+                if (claiming.contains(player.getUniqueId())) return;
                 plugin.getDb().getMails(player.getUniqueId(), false).thenAccept(mails -> {
-                    List<ItemStack> allItems = new ArrayList<>();
+                    int count = 0;
                     for (MailData mail : mails) {
                         for (ItemStack item : mail.attachments()) {
                             if (item != null && item.getType() != Material.AIR) {
-                                allItems.add(item);
+                                count++;
                             }
                         }
                     }
-                    if (allItems.isEmpty()) {
-                        player.sendMessage(color("&c目前沒有任何郵件附件可以領取！"));
-                        playSound(player, "sounds.error", "BLOCK_NOTE_BLOCK_BASS");
-                        return;
-                    }
-                    // 檢查空間
-                    int emptySlots = 0;
-                    for (ItemStack stack : player.getInventory().getStorageContents()) {
-                        if (stack == null || stack.getType() == Material.AIR) emptySlots++;
-                    }
-                    if (emptySlots < allItems.size()) {
-                        player.sendMessage(color("&c你的背包空間不足！一鍵領取需要 " + allItems.size() + " 格空間。"));
-                        playSound(player, "sounds.error", "BLOCK_NOTE_BLOCK_BASS");
-                        return;
-                    }
-                    // 給予物品
-                    for (ItemStack item : allItems) {
-                        player.getInventory().addItem(item);
-                    }
-                    // 標記已讀並清空附件
-                    List<CompletableFuture<Void>> futures = new ArrayList<>();
-                    for (MailData mail : mails) {
-                        boolean hasAttachments = mail.attachments().stream().anyMatch(item -> item != null && item.getType() != Material.AIR);
-                        if (hasAttachments) {
-                            futures.add(plugin.getDb().updateMail(mail.id(), mail.message(), new ArrayList<>())
-                                    .thenRun(() -> plugin.getDb().markAsRead(mail.id())));
+                    int needed = count;
+                    Bukkit.getScheduler().runTask(plugin, () -> {
+                        if (!player.isOnline()) return;
+                        if (needed == 0) {
+                            player.sendMessage(color("&c目前沒有任何郵件附件可以領取！"));
+                            playSound(player, "sounds.error", "BLOCK_NOTE_BLOCK_BASS");
+                            return;
                         }
-                    }
-                    CompletableFuture.allOf(futures.toArray(new CompletableFuture[0])).thenRun(() -> {
-                        Bukkit.getScheduler().runTask(plugin, () -> {
-                            player.sendMessage(getFormattedMessage("messages.attachments-claimed"));
-                            playSuccessSound(player);
-                            openInbox(player, 0);
-                        });
+                        if (emptySlots(player) < needed) {
+                            player.sendMessage(color("&c你的背包空間不足！一鍵領取需要 " + needed + " 格空間。"));
+                            playSound(player, "sounds.error", "BLOCK_NOTE_BLOCK_BASS");
+                            return;
+                        }
+                        claim(player, () -> plugin.getDb().claimAllAttachments(player.getUniqueId()), () -> openInbox(player, 0));
                     });
                 });
             }
@@ -527,29 +511,9 @@ public class MailGUI implements Listener {
                             playSound(player, "sounds.error", "BLOCK_NOTE_BLOCK_BASS");
                             return;
                         }
-                        player.getInventory().addItem(clickedItem);
+                        // 以資料庫為準領取這一格（介面上的物品只是顯示）
                         event.getInventory().setItem(slot, null);
-                        
-                        List<ItemStack> newAttachments = new ArrayList<>();
-                        for (int i = 9; i <= 35; i++) {
-                            ItemStack item = event.getInventory().getItem(i);
-                            if (item != null && item.getType() != Material.AIR) {
-                                newAttachments.add(item);
-                            } else {
-                                newAttachments.add(null);
-                            }
-                        }
-                        plugin.getDb().getMails(player.getUniqueId(), false).thenAccept(mails -> {
-                            mails.stream().filter(m -> m.id() == id).findFirst().ifPresent(m -> {
-                                plugin.getDb().updateMail(id, m.message(), newAttachments).thenRun(() -> {
-                                    Bukkit.getScheduler().runTask(plugin, () -> {
-                                        player.sendMessage(getFormattedMessage("messages.attachments-claimed"));
-                                        playSound(player, "sounds.success", "BLOCK_NOTE_BLOCK_PLING");
-                                        openMailRead(player, id);
-                                    });
-                                });
-                            });
-                        });
+                        claim(player, () -> plugin.getDb().claimAttachments(id, player.getUniqueId(), slot - 9), () -> openMailRead(player, id));
                     }
                 } else {
                     event.setCancelled(true);
@@ -577,21 +541,10 @@ public class MailGUI implements Listener {
                             playSound(player, "sounds.error", "BLOCK_NOTE_BLOCK_BASS");
                             return;
                         }
-                        for (ItemStack item : toClaim) {
-                            player.getInventory().addItem(item);
+                        for (int i = 9; i <= 35; i++) {
+                            event.getInventory().setItem(i, null);
                         }
-                        plugin.getDb().getMails(player.getUniqueId(), false).thenAccept(mails -> {
-                            mails.stream().filter(m -> m.id() == id).findFirst().ifPresent(m -> {
-                                plugin.getDb().updateMail(id, m.message(), new ArrayList<>()).thenRun(() -> {
-                                    plugin.getDb().markAsRead(id);
-                                    Bukkit.getScheduler().runTask(plugin, () -> {
-                                        player.sendMessage(getFormattedMessage("messages.attachments-claimed"));
-                                        playSuccessSound(player);
-                                        openMailRead(player, id);
-                                    });
-                                });
-                            });
-                        });
+                        claim(player, () -> plugin.getDb().claimAttachments(id, player.getUniqueId(), -1), () -> openMailRead(player, id));
                     } else if (slot == 4) {
                         boolean hasAttachments = false;
                         for (int i = 9; i <= 35; i++) {
@@ -789,9 +742,69 @@ public class MailGUI implements Listener {
         }
     }
 
+    private static int emptySlots(Player player) {
+        int n = 0;
+        for (ItemStack stack : player.getInventory().getStorageContents()) {
+            if (stack == null || stack.getType() == Material.AIR) n++;
+        }
+        return n;
+    }
+
+    /**
+     * 領取：同一位玩家同時只能有一個領取在進行；資料庫確認清空後才在主執行緒給物品，
+     * 背包放不下的掉在腳下（只有本人撿得起來）。
+     */
+    private void claim(Player player, java.util.function.Supplier<CompletableFuture<List<ItemStack>>> start, Runnable reopen) {
+        UUID uuid = player.getUniqueId();
+        // 先拿到鎖才開始資料庫領取；已在領取中就直接忽略這次點擊（不能先送出再取消，資料庫照樣會清空附件）
+        if (!claiming.add(uuid)) {
+            return;
+        }
+        CompletableFuture<List<ItemStack>> future;
+        try {
+            future = start.get();
+        } catch (RuntimeException e) {
+            claiming.remove(uuid);
+            throw e;
+        }
+        future.whenComplete((items, error) -> {
+            if (!plugin.isEnabled()) {
+                claiming.remove(uuid);
+                return;
+            }
+            Bukkit.getScheduler().runTask(plugin, () -> {
+                claiming.remove(uuid);
+                Player p = Bukkit.getPlayer(uuid);
+                if (items == null || items.isEmpty()) {
+                    if (p != null) {
+                        p.sendMessage(color("&c沒有可以領取的附件（可能已經領過了）。"));
+                        playSound(p, "sounds.error", "BLOCK_NOTE_BLOCK_BASS");
+                        reopen.run();
+                    }
+                    return;
+                }
+                if (p == null) {
+                    // 玩家剛好離線：物品已從郵件取出，放回一封寄給自己的郵件，不會消失
+                    plugin.getDb().saveMail(uuid, uuid, "[Cmail] 領取時離線，附件已退回", items);
+                    return;
+                }
+                for (ItemStack item : items) {
+                    for (ItemStack rest : p.getInventory().addItem(item).values()) {
+                        org.bukkit.entity.Item drop = p.getWorld().dropItem(p.getLocation(), rest);
+                        drop.setOwner(uuid);
+                    }
+                }
+                p.sendMessage(getFormattedMessage("messages.attachments-claimed"));
+                playSuccessSound(p);
+                reopen.run();
+            });
+        });
+    }
+
     @EventHandler
     public void onClose(InventoryCloseEvent event) {
-        Player player = (Player) event.getPlayer();
+        if (!(event.getView().getTopInventory().getHolder(false) instanceof CmailHolder)) return;
+        if (!(event.getPlayer() instanceof Player player)) return;
         if (isRefreshing.remove(player.getUniqueId())) {
             return;
         }
@@ -894,6 +907,7 @@ public class MailGUI implements Listener {
 
     @EventHandler
     public void onDrag(org.bukkit.event.inventory.InventoryDragEvent event) {
+        if (!(event.getView().getTopInventory().getHolder(false) instanceof CmailHolder)) return;
         if (event.getView().title() == null) return;
         String title = LegacyComponentSerializer.legacySection().serialize(event.getView().title());
 

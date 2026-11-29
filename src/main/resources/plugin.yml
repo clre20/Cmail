@@ -1,5 +1,5 @@
 name: Cmail
-version: '6.5.3'
+version: '${project.version}'
 main: clre20.cmail.Cmail
 api-version: '1.21.11'
 prefix: Cmail

@@ -163,6 +163,87 @@ public class DatabaseManager {
         });
     }
 
+    /**
+     * 原子領取附件：在資料庫鎖內讀出、清空、寫回，回傳實際領到的物品。
+     * 只有收件人本人能領；已經被領走的格子不會再給一次（連點、同時開兩個介面都不會重複）。
+     *
+     * @param index 附件位置（0 起算）；-1 = 全部
+     */
+    public CompletableFuture<List<ItemStack>> claimAttachments(int id, UUID receiver, int index) {
+        return CompletableFuture.supplyAsync(() -> {
+            synchronized (this) {
+                return claimLocked(id, receiver, index);
+            }
+        });
+    }
+
+    /** 一鍵領取：收件人所有郵件的附件，全部在同一個鎖內完成。 */
+    public CompletableFuture<List<ItemStack>> claimAllAttachments(UUID receiver) {
+        return CompletableFuture.supplyAsync(() -> {
+            synchronized (this) {
+                List<Integer> ids = new ArrayList<>();
+                try (PreparedStatement ps = connection.prepareStatement("SELECT id FROM mails WHERE receiver = ?")) {
+                    ps.setString(1, receiver.toString());
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            ids.add(rs.getInt(1));
+                        }
+                    }
+                } catch (SQLException e) {
+                    plugin.getLogger().warning("claimAll: " + e.getMessage());
+                    return List.<ItemStack>of();
+                }
+                List<ItemStack> all = new ArrayList<>();
+                for (int id : ids) {
+                    all.addAll(claimLocked(id, receiver, -1));
+                }
+                return all;
+            }
+        });
+    }
+
+    private List<ItemStack> claimLocked(int id, UUID receiver, int index) {
+        List<ItemStack> taken = new ArrayList<>();
+        try (PreparedStatement ps = connection.prepareStatement("SELECT items FROM mails WHERE id = ? AND receiver = ?")) {
+            ps.setInt(1, id);
+            ps.setString(2, receiver.toString());
+            List<ItemStack> items;
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return taken;
+                }
+                items = new ArrayList<>(deserializeItems(rs.getString("items")));
+            }
+            for (int i = 0; i < items.size(); i++) {
+                if (index >= 0 && i != index) {
+                    continue;
+                }
+                ItemStack item = items.get(i);
+                if (item != null && item.getType() != Material.AIR) {
+                    taken.add(item);
+                    items.set(i, null);
+                }
+            }
+            if (taken.isEmpty()) {
+                return taken;
+            }
+            boolean empty = items.stream().allMatch(it -> it == null || it.getType() == Material.AIR);
+            try (PreparedStatement up = connection.prepareStatement(
+                    "UPDATE mails SET items = ?, is_read = CASE WHEN ? THEN 1 ELSE is_read END WHERE id = ?")) {
+                up.setString(1, serializeItems(empty ? new ArrayList<>() : items));
+                up.setBoolean(2, empty);
+                up.setInt(3, id);
+                if (up.executeUpdate() != 1) {
+                    taken.clear();
+                }
+            }
+        } catch (Exception e) {
+            plugin.getLogger().warning("claim (ID " + id + "): " + e.getMessage());
+            taken.clear();
+        }
+        return taken;
+    }
+
     public CompletableFuture<Void> deleteMail(int id) {
         return CompletableFuture.runAsync(() -> {
             synchronized (this) {
