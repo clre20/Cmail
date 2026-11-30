@@ -1,6 +1,6 @@
 # Cmail
 
-Cmail 是一款專為 Paper 26.3 (標準穩定版) (Minecraft 1.21.x+) 伺服器設計的虛擬郵件與禮包系統。本插件預設採用 SQLite 本地資料庫儲存郵件數據（也可改用 MySQL，換類型時啟動自動搬移舊資料），並支援 Vault 經濟系統。具備完整的 NBT 道具保存能力，可供管理員打包禮包並進行批次指令分發，適用於伺服器道具發放與自動化商城整合。
+Cmail 是 Paper 伺服器（1.21.11 ～ 26.x，Java 21 以上）用的虛擬郵件與禮包系統。本插件預設採用 SQLite 本地資料庫儲存郵件數據（也可改用 MySQL，換類型時啟動自動搬移舊資料），並支援 Vault 經濟系統。具備完整的 NBT 道具保存能力，可供管理員打包禮包並進行批次指令分發，適用於伺服器道具發放與自動化商城整合。
 
 
 > **版本檢查提示**：若伺服器有安裝 [HttpHub](https://github.com/clre20/HttpHub)，本插件自動由 HttpHub 集中處理版本檢查與管理員登入通知，避免各插件自開連線與背景執行緒。
@@ -9,7 +9,7 @@ Cmail 是一款專為 Paper 26.3 (標準穩定版) (Minecraft 1.21.x+) 伺服器
 
 * **安全防護機制**：
   * 當玩家在「放入附件」或「編輯禮包」時，若因異常斷線、伺服器重載或非正常關閉選單，系統會自動將所有道具退回玩家背包。若背包空間不足，則會自然掉落於玩家所在的世界座標，防止道具遺失或複製漏洞。
-  * 唯讀選單全面禁用 Shift-Click 與滑鼠拖曳限制，防止附件道具異常移出。
+  * 唯讀選單禁止 Shift 點擊與拖曳，附件不會被異常拿出。
 * **NBT 禮包範本系統**：
   * 管理員可在遊戲內打開 36 格介面，將含有自訂 NBT 數據（如自訂金幣、特殊標籤道具、Lore 武器）擺放完成並進行打包。
   * 支援通過主機或控制台指令（支援以逗號分隔多位玩家名稱）將打包好的禮包範本直接分發給多位玩家。
@@ -96,34 +96,43 @@ cmail consolesend link_dc_player 綁定獎勵 DIAMOND:0:5
 * 將 `link_dc_player` 換成 `online_link_dc_player` 即可只寄給在線上的綁定玩家；若沒有任何綁定玩家在線上，會提示 `online-link-dc-empty` 訊息。
 * 寄出後，在線上的收件者會立即收到新郵件提示。
 
-## 設定檔新增訊息
+## 設定檔
 
-所有顯示文字（聊天訊息、介面標題、物品名稱與說明）都放在 `messages.yml`，可自行修改。從舊版升級時，`config.yml` 裡的文字會在第一次啟動時自動搬過去。以下是 `messages` 區塊的訊息：
+所有顯示文字（聊天訊息、介面標題、物品名稱與說明、發信人名稱）都在 `messages.yml`，可自行修改；從舊版升級時，`config.yml` 裡的文字會在第一次啟動時自動搬過去。
 
-> **設定檔自動補齊**：插件啟動或執行 `/cmail reload` 時，若伺服器上的 `config.yml` 或 `messages.yml` 缺少新版欄位，會自動補上預設值與註解，原有的設定值不會被覆蓋。`help-menu` 會保留自訂內容，只會將舊版錯誤的 `/cmail sendall` 修正為 `/cmail send all`，並補上 `link_dc_player` / `online_link_dc_player` 說明。
+> **設定檔自動補齊**：啟動或執行 `/cmail reload` 時，`config.yml`、`messages.yml` 缺少的項目會自動補上預設值與註解，原有的值不會被覆蓋。`help-menu` 會保留自訂內容，只把舊版錯誤的 `/cmail sendall` 改成 `/cmail send all`，並補上 `link_dc_player`／`online_link_dc_player` 說明。
 
-| 欄位 | 說明 |
-| :--- | :--- |
-| `broadcast-sent` | 全服郵件寄出成功 |
-| `link-dc-sent` | 寄給已綁定 Discord 玩家成功，`%n%` 為收件人數 |
-| `link-dc-empty` | 目前沒有任何玩家綁定 Discord |
-| `link-dc-unavailable` | 無法讀取 DiscordLink 綁定資料 |
-| `online-link-dc-sent` | 寄給已綁定 Discord 且在線上的玩家成功，`%n%` 為收件人數 |
-| `online-link-dc-empty` | 目前沒有任何已綁定 Discord 的玩家在線上 |
+| 項目 | 說明 | 預設 |
+| :--- | :--- | :--- |
+| `update-checker.check-on-startup`／`notify-on-join` | 啟動時檢查更新／管理員登入提醒 | `true`／`true` |
+| `sounds.enabled`／`error`／`open-gui` | 操作音效開關、錯誤音效、開啟介面音效 | `true` |
+| `gui.*` | 各介面按鈕與背景使用的物品材質 | — |
+| `cooldown.enabled`／`seconds` | 寄信冷卻 | `true`／`10` |
+| `economy.enabled`／`cost-send-mail`／`cost-per-attachment` | 寄信費用（需要 Vault）、每個附件加收的費用 | `false`／`10.0`／`5.0` |
+| `expiration.enabled`／`days`／`delete-unread` | 自動清理過期郵件、保留天數、是否連未讀郵件也刪 | `true`／`30`／`false` |
+| `database.type` | `sqlite` 或 `mysql`（改了要重開服；換類型時會自動搬移舊資料） | `sqlite` |
+| `database.sqlite-file`／`database.mysql.*` | SQLite 檔名／MySQL 連線、資料表前綴、連線參數 | `mails.db` |
 
+## 檢查更新
+
+* 啟動時在背景向 GitHub Releases 檢查一次，結果快取 10 分鐘，不會定時輪詢。
+* 具備 `cmail.version` 權限的玩家登入 3 秒後，若有新版本會收到提醒。
+* `config.yml` 的 `update-checker.check-on-startup`、`update-checker.notify-on-join` 可分別關閉。
+* 有安裝 HttpHub 時改由 HttpHub 統一檢查與提醒，不會重複。
+
+---
 
 # Cmail
 
+Cmail is a virtual mail and gift package plugin for Paper servers (1.21.11 – 26.x, Java 21+). It stores mail in a local SQLite database by default (MySQL is also supported, with automatic migration when switching) and seamlessly integrates with the Vault economy system. Featuring full NBT data preservation, it allows administrators to bundle items into gift packages and distribute them via batch console commands—ideal for reward distribution and automated webstore integrations.
 
-> **Update Checker**: When [HttpHub](https://github.com/clre20/HttpHub) is installed, update checks and operator login alerts are handled centrally by HttpHub via virtual threads, preventing redundant background connections.
-
-Cmail is a virtual mail and gift package plugin designed specifically for Paper 26.3 (標準穩定版) (Minecraft 1.21.x+) servers. It stores mail in a local SQLite database by default (MySQL is also supported, with automatic migration when switching) and seamlessly integrates with the Vault economy system. Featuring full NBT data preservation, it allows administrators to bundle items into gift packages and distribute them via batch console commands—ideal for reward distribution and automated webstore integrations.
+> **Update Checker**: When [HttpHub](https://github.com/clre20/HttpHub) is installed, update checks and admin join notices are handled centrally by HttpHub, so each plugin doesn't open its own connections and background threads.
 
 ## Features
 
 * **Anti-Exploit & Safety Mechanisms**:
   * If a player disconnects unexpectedly, the server reloads, or an inventory GUI closes improperly during "Attachment Placement" or "Package Editing," all items are automatically returned to the player's inventory. If the inventory is full, items drop naturally at the player's location, preventing item loss and duplication glitches.
-  * Read-only GUIs strictly disable Shift-Clicking and drag actions to prevent unintended removal of attached items.
+  * Read-only menus block Shift-clicks and dragging, so attachments can't be taken out by accident.
 * **NBT Package Template System**:
   * Administrators can open a 36-slot GUI in-game, arrange items containing custom NBT data (such as custom currencies, items with custom tags, or lore weapons), and save them as reusable templates.
   * Supports distributing saved package templates directly to multiple players using comma-separated player names via in-game or console commands.
@@ -131,6 +140,8 @@ Cmail is a virtual mail and gift package plugin designed specifically for Paper 
   * Offers `consolesend` and `sendpack` commands that can be invoked via the server console, RCON, or external scripts to distribute mail and items automatically.
 * **Admin Inspection & Audit GUI**:
   * Administrators can review the entire server's mail history. A built-in security lock mechanism requires unlocking before modifying mail contents, adjusting attachments, or permanently deleting emails.
+  * Group mail (whole server, Discord-linked players, etc.) is merged into one chest in the admin menu; open it to see each copy. You can edit the content, replace attachments (for everyone or only for copies nobody has touched) and delete (everyone or only claimed copies) in one go; returned mail stays in the group, marked "Returned".
+  * Group mail attachments are stored once in the database; a separate copy is stored only after a player claims it or an admin edits that copy, so the database doesn't multiply with player count.
 * **Vault Economy Support**:
   * Optionally configure mail sending fees and attachment fees, complete with a fee confirmation interface when players compose mail.
 * **Custom Sender Profiles**:
@@ -140,7 +151,7 @@ Cmail is a virtual mail and gift package plugin designed specifically for Paper 
 * **DiscordLink Integration (`link_dc_player` / `online_link_dc_player`)**:
   * Specify `link_dc_player` as the recipient to broadcast mail to all players with linked Discord accounts simultaneously.
   * Specify `online_link_dc_player` to send only to Discord-linked players who are currently online (an upgraded `link_dc_player`, ideal for live event rewards).
-  * The recipient list is read in real time from [DiscordLink](https://github.com/clre20/Discord-link-Minecraft-Plugin)'s SQLite database in read-only mode, requiring no modifications to DiscordLink or enabling its HTTP API.
+  * The recipient list comes from DiscordLink's API first; only when DiscordLink isn't enabled is its SQLite database read in read-only mode (with MySQL, DiscordLink must be enabled).
   * Automatically detects the database location based on the `database.sqlite-file-name` setting in DiscordLink's `config.yml` (default: `plugins/DiscordLink/database.db`).
   * Supported by `send`, `sendpack`, and `consolesend` commands (all require the `cmail.admin` permission).
 
@@ -208,24 +219,26 @@ cmail consolesend link_dc_player Linking_Reward DIAMOND:0:5
 * Replace `link_dc_player` with `online_link_dc_player` to send only to online linked players; if none are online, an `online-link-dc-empty` notification will appear.
 * Once delivered, any online recipients will receive an instant notification for new mail.
 
-## Configurable Message Keys
+## Configuration
 
-The following messages can be configured under the `messages` section of `config.yml`:
+Every piece of display text (chat messages, menu titles, item names and lore, the sender name) is in `messages.yml` and can be edited; when upgrading from an old version, text in `config.yml` is moved there on the first start.
 
-> **Automatic config update**: On startup or `/cmail reload`, any keys missing from the server's `config.yml` are added automatically with their default values and comments. Existing values are never overwritten. `help-menu` keeps its custom content; only the outdated `/cmail sendall` line is corrected to `/cmail send all`, and the `link_dc_player` / `online_link_dc_player` lines are added.
+> **Auto-filled config**: on start or `/cmail reload`, keys missing from `config.yml` and `messages.yml` are added with their defaults and comments; existing values are never overwritten. `help-menu` keeps your custom content; only the outdated `/cmail sendall` line is changed to `/cmail send all`, and the `link_dc_player` / `online_link_dc_player` lines are added.
 
-| Key | Description |
-| :--- | :--- |
-| `broadcast-sent` | Successfully broadcast mail to the entire server |
-| `link-dc-sent` | Successfully sent mail to Discord-linked players; `%n%` represents the recipient count |
-| `link-dc-empty` | No players are currently linked with Discord |
-| `link-dc-unavailable` | Failed to load DiscordLink database records |
-| `online-link-dc-sent` | Successfully sent mail to online Discord-linked players; `%n%` represents the recipient count |
-| `online-link-dc-empty` | No Discord-linked players are currently online |
+| Option | Description | Default |
+| :--- | :--- | :--- |
+| `update-checker.check-on-startup` / `notify-on-join` | Check for updates on startup / notify admins on join | `true` / `true` |
+| `sounds.enabled` / `error` / `open-gui` | Sounds on/off, error sound, menu-open sound | `true` |
+| `gui.*` | Materials for menu buttons and backgrounds | — |
+| `cooldown.enabled` / `seconds` | Cooldown between sending mail | `true` / `10` |
+| `economy.enabled` / `cost-send-mail` / `cost-per-attachment` | Sending fee (needs Vault), extra fee per attachment | `false` / `10.0` / `5.0` |
+| `expiration.enabled` / `days` / `delete-unread` | Clean up expired mail, days to keep, also delete unread mail | `true` / `30` / `false` |
+| `database.type` | `sqlite` or `mysql` (needs a restart; data is moved over automatically when switching) | `sqlite` |
+| `database.sqlite-file` / `database.mysql.*` | SQLite file name / MySQL connection, table prefix, connection options | `mails.db` |
 
-## 檢查更新
+## Update Checks
 
-* 啟動時在背景向 GitHub Releases 檢查一次，結果快取 10 分鐘，不會定時輪詢。
-* 具備 `cmail.version` 權限的玩家登入 3 秒後，若有新版本會收到提醒。
-* `config.yml` 的 `update-checker.check-on-startup`、`update-checker.notify-on-join` 可分別關閉。
-* 有安裝 HttpHub 時改由 HttpHub 統一檢查與提醒，不會重複。
+* GitHub Releases is checked once in the background on start; the result is cached for 10 minutes, with no polling.
+* Players with `cmail.version` are notified 3 seconds after joining when a new version is out.
+* `update-checker.check-on-startup` and `update-checker.notify-on-join` in `config.yml` turn each part off.
+* With HttpHub installed, HttpHub does the checks and notices instead, so nothing is duplicated.
