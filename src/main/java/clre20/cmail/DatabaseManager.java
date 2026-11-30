@@ -14,7 +14,9 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
@@ -28,7 +30,7 @@ public class DatabaseManager {
     }
 
     /** 搬移順序。 */
-    static final List<String> TABLES = List.of("mails");
+    static final List<String> TABLES = List.of("mails", "mail_batches");
 
     /**
      * 開啟資料庫（config.yml 的 database：sqlite 預設，或 mysql）。
@@ -58,7 +60,56 @@ public class DatabaseManager {
         db.addColumn("mails", "returned", "{int} NOT NULL DEFAULT 0");
         db.createIndex("mails_receiver", "mails", "receiver", false);
         db.createIndex("mails_batch", "mails", "batch_id", false);
+        // 6.8.0：群發郵件的附件只存一份；收件人的 items／original_items 是 NULL 時代表「跟群組一樣、還沒動過」
+        db.execute("CREATE TABLE IF NOT EXISTS mail_batches (batch_id {key} NOT NULL, items {text})");
+        db.createIndex("mail_batches_id", "mail_batches", "batch_id", true);
     }
+
+    /** 群組共用的附件（序列化字串）；同一次查詢內用 cache 避免重複讀取。 */
+    private String batchItems(String batchId, Map<String, String> cache) throws SQLException {
+        if (batchId == null) return null;
+        if (cache.containsKey(batchId)) return cache.get(batchId);
+        String data = null;
+        try (PreparedStatement ps = conn().prepareStatement("SELECT items FROM mail_batches WHERE batch_id = ?")) {
+            ps.setString(1, batchId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) data = rs.getString(1);
+            }
+        }
+        cache.put(batchId, data);
+        return data;
+    }
+
+    /** 這封郵件現在的附件（沒動過時用群組共用的那份）。 */
+    private String rowItems(ResultSet rs, Map<String, String> cache) throws SQLException {
+        String items = rs.getString("items");
+        return items != null ? items : batchItems(rs.getString("batch_id"), cache);
+    }
+
+    /** 這封郵件寄出時的附件。 */
+    private String rowOriginal(ResultSet rs, Map<String, String> cache) throws SQLException {
+        String orig = rs.getString("original_items");
+        return orig != null ? orig : rowItemsOrBatch(rs, cache);
+    }
+
+    private String rowItemsOrBatch(ResultSet rs, Map<String, String> cache) throws SQLException {
+        String batch = batchItems(rs.getString("batch_id"), cache);
+        return batch != null ? batch : rs.getString("items");
+    }
+
+    /** 刪掉已經沒有郵件的群組附件。 */
+    private void dropOrphanBatches() {
+        try (PreparedStatement ps = conn().prepareStatement(
+                "DELETE FROM mail_batches WHERE batch_id NOT IN (SELECT DISTINCT batch_id FROM mails WHERE batch_id IS NOT NULL)")) {
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            plugin.getLogger().warning("mail_batches: " + e.getMessage());
+        }
+    }
+
+    /** 寫入這封郵件自己的附件前，先把「寄出時的附件」固定下來（之後改群組附件不會影響它）。 */
+    private static final String PIN_ORIGINAL =
+            "original_items = COALESCE(original_items, (SELECT b.items FROM mail_batches b WHERE b.batch_id = mails.batch_id), items)";
 
     /** 目前的連線（MySQL 斷線時自動重連；只在 synchronized 區塊內使用）。 */
     private Connection conn() throws SQLException {
@@ -119,12 +170,12 @@ public class DatabaseManager {
                         : "SELECT * FROM mails WHERE receiver = ? ORDER BY id DESC";
                 try (PreparedStatement ps = conn().prepareStatement(sql)) {
                     ps.setString(1, receiver.toString());
+                    Map<String, String> cache = new HashMap<>();
                     try (ResultSet rs = ps.executeQuery()) {
                         while (rs.next()) {
-                            String origItemsStr = rs.getString("original_items");
-                            List<ItemStack> origItems = (origItemsStr != null) ? deserializeItems(origItemsStr) : deserializeItems(rs.getString("items"));
+                            List<ItemStack> origItems = deserializeItems(rowOriginal(rs, cache));
                             list.add(new MailData(rs.getInt("id"), UUID.fromString(rs.getString("sender")),
-                                    receiver, rs.getString("message"), deserializeItems(rs.getString("items")),
+                                    receiver, rs.getString("message"), deserializeItems(rowItems(rs, cache)),
                                     origItems, rs.getLong("timestamp"), rs.getInt("is_read") == 1,
                                     rs.getString("batch_id"), rs.getInt("returned") == 1));
                         }
@@ -158,14 +209,14 @@ public class DatabaseManager {
             synchronized (this) {
                 List<MailData> list = new ArrayList<>();
                 String sql = "SELECT * FROM mails ORDER BY id DESC";
+                Map<String, String> cache = new HashMap<>();
                 try (PreparedStatement ps = conn().prepareStatement(sql);
                      ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
-                        String origItemsStr = rs.getString("original_items");
-                        List<ItemStack> origItems = (origItemsStr != null) ? deserializeItems(origItemsStr) : deserializeItems(rs.getString("items"));
+                        List<ItemStack> origItems = deserializeItems(rowOriginal(rs, cache));
                         list.add(new MailData(rs.getInt("id"), UUID.fromString(rs.getString("sender")),
                                 UUID.fromString(rs.getString("receiver")), rs.getString("message"),
-                                deserializeItems(rs.getString("items")), origItems, rs.getLong("timestamp"),
+                                deserializeItems(rowItems(rs, cache)), origItems, rs.getLong("timestamp"),
                                 rs.getInt("is_read") == 1, rs.getString("batch_id"), rs.getInt("returned") == 1));
                     }
                 } catch (Exception e) { 
@@ -180,7 +231,7 @@ public class DatabaseManager {
     public CompletableFuture<Void> updateMail(int id, String newMsg, List<ItemStack> newItems) {
         return CompletableFuture.runAsync(() -> {
             synchronized (this) {
-                String sql = "UPDATE mails SET message = ?, items = ? WHERE id = ?";
+                String sql = "UPDATE mails SET message = ?, " + PIN_ORIGINAL + ", items = ? WHERE id = ?";
                 try (PreparedStatement ps = conn().prepareStatement(sql)) {
                     ps.setString(1, newMsg);
                     ps.setString(2, serializeItems(newItems));
@@ -236,7 +287,7 @@ public class DatabaseManager {
 
     private List<ItemStack> claimLocked(int id, UUID receiver, int index) {
         List<ItemStack> taken = new ArrayList<>();
-        try (PreparedStatement ps = conn().prepareStatement("SELECT items FROM mails WHERE id = ? AND receiver = ?")) {
+        try (PreparedStatement ps = conn().prepareStatement("SELECT items, batch_id FROM mails WHERE id = ? AND receiver = ?")) {
             ps.setInt(1, id);
             ps.setString(2, receiver.toString());
             List<ItemStack> items;
@@ -244,7 +295,7 @@ public class DatabaseManager {
                 if (!rs.next()) {
                     return taken;
                 }
-                items = new ArrayList<>(deserializeItems(rs.getString("items")));
+                items = new ArrayList<>(deserializeItems(rowItems(rs, new HashMap<>())));
             }
             for (int i = 0; i < items.size(); i++) {
                 if (index >= 0 && i != index) {
@@ -261,7 +312,7 @@ public class DatabaseManager {
             }
             boolean empty = items.stream().allMatch(it -> it == null || it.getType() == Material.AIR);
             try (PreparedStatement up = conn().prepareStatement(
-                    "UPDATE mails SET items = ?, is_read = CASE WHEN ? THEN 1 ELSE is_read END WHERE id = ?")) {
+                    "UPDATE mails SET " + PIN_ORIGINAL + ", items = ?, is_read = CASE WHEN ? THEN 1 ELSE is_read END WHERE id = ?")) {
                 up.setString(1, serializeItems(empty ? new ArrayList<>() : items));
                 up.setBoolean(2, empty);
                 up.setInt(3, id);
@@ -283,6 +334,7 @@ public class DatabaseManager {
                 try (PreparedStatement ps = conn().prepareStatement(sql)) {
                     ps.setInt(1, id);
                     ps.executeUpdate();
+                    dropOrphanBatches();
                     org.bukkit.Bukkit.getConsoleSender().sendMessage(Msg.t("text.database.delete-mail.m1", "id", id));
                 } catch (SQLException e) {
                     org.bukkit.Bukkit.getConsoleSender().sendMessage(Msg.t("text.database.delete-mail.m2", "id", id));
@@ -349,13 +401,23 @@ public class DatabaseManager {
             conn().setAutoCommit(false);
             try (PreparedStatement ps = conn().prepareStatement(sql)) {
                 String serialized = serializeItems(items);
+                // 群發：附件只在 mail_batches 存一份，每位收件人的列留空（代表跟群組一樣）
+                String perRow = serialized;
+                if (batchId != null) {
+                    try (PreparedStatement b = conn().prepareStatement("INSERT INTO mail_batches (batch_id, items) VALUES (?,?)")) {
+                        b.setString(1, batchId);
+                        b.setString(2, serialized);
+                        b.executeUpdate();
+                    }
+                    perRow = null;
+                }
                 long time = System.currentTimeMillis();
                 for (UUID receiver : receivers) {
                     ps.setString(1, sender.toString());
                     ps.setString(2, receiver.toString());
                     ps.setString(3, msg);
-                    ps.setString(4, serialized);
-                    ps.setString(5, serialized);
+                    ps.setString(4, perRow);
+                    ps.setString(5, perRow);
                     ps.setLong(6, time);
                     ps.setString(7, batchId);
                     ps.addBatch();
@@ -384,13 +446,13 @@ public class DatabaseManager {
                 List<MailData> list = new ArrayList<>();
                 try (PreparedStatement ps = conn().prepareStatement("SELECT * FROM mails WHERE batch_id = ? ORDER BY id")) {
                     ps.setString(1, batchId);
+                    Map<String, String> cache = new HashMap<>();
                     try (ResultSet rs = ps.executeQuery()) {
                         while (rs.next()) {
-                            String origItemsStr = rs.getString("original_items");
-                            List<ItemStack> items = deserializeItems(rs.getString("items"));
+                            List<ItemStack> items = deserializeItems(rowItems(rs, cache));
                             list.add(new MailData(rs.getInt("id"), UUID.fromString(rs.getString("sender")),
                                     UUID.fromString(rs.getString("receiver")), rs.getString("message"), items,
-                                    origItemsStr != null ? deserializeItems(origItemsStr) : items,
+                                    deserializeItems(rowOriginal(rs, cache)),
                                     rs.getLong("timestamp"), rs.getInt("is_read") == 1,
                                     rs.getString("batch_id"), rs.getInt("returned") == 1));
                         }
@@ -430,13 +492,14 @@ public class DatabaseManager {
                 try {
                     String data = serializeItems(items);
                     List<Integer> ids = new ArrayList<>();
+                    Map<String, String> cache = new HashMap<>();
                     try (PreparedStatement ps = conn().prepareStatement(
-                            "SELECT id, items, original_items, returned FROM mails WHERE batch_id = ?")) {
+                            "SELECT id, items, original_items, returned, batch_id FROM mails WHERE batch_id = ?")) {
                         ps.setString(1, batchId);
                         try (ResultSet rs = ps.executeQuery()) {
                             while (rs.next()) {
                                 if (!onlyUntouched || (rs.getInt("returned") == 0
-                                        && untouched(rs.getString("items"), rs.getString("original_items")))) {
+                                        && untouched(rowItems(rs, cache), rowOriginal(rs, cache)))) {
                                     ids.add(rs.getInt("id"));
                                 }
                             }
@@ -445,11 +508,44 @@ public class DatabaseManager {
                     if (ids.isEmpty()) return 0;
                     Connection c = conn();
                     c.setAutoCommit(false);
-                    try (PreparedStatement up = c.prepareStatement("UPDATE mails SET items = ?, original_items = ? WHERE id = ?")) {
+                    try (PreparedStatement up = c.prepareStatement("UPDATE mails SET items = NULL, original_items = NULL WHERE id = ?")) {
+                        // 先記住舊的群組附件（下面固定沒選到的郵件時要用舊的）
+                        batchItems(batchId, cache);
+                        // 群組共用的附件換成新的，選到的郵件改回「跟群組一樣」
+                        int changed;
+                        try (PreparedStatement b = c.prepareStatement("UPDATE mail_batches SET items = ? WHERE batch_id = ?")) {
+                            b.setString(1, data);
+                            b.setString(2, batchId);
+                            changed = b.executeUpdate();
+                        }
+                        if (changed == 0) {
+                            try (PreparedStatement b = c.prepareStatement("INSERT INTO mail_batches (batch_id, items) VALUES (?,?)")) {
+                                b.setString(1, batchId);
+                                b.setString(2, data);
+                                b.executeUpdate();
+                            }
+                        }
+                        // 沒選到的郵件先固定自己的附件，才不會跟著群組改變
+                        try (PreparedStatement pin = c.prepareStatement("UPDATE mails SET items = ?, original_items = ? WHERE id = ?")) {
+                            boolean any = false;
+                            try (PreparedStatement all = c.prepareStatement(
+                                    "SELECT id, items, original_items, batch_id FROM mails WHERE batch_id = ?")) {
+                                all.setString(1, batchId);
+                                try (ResultSet rs = all.executeQuery()) {
+                                    while (rs.next()) {
+                                        if (ids.contains(rs.getInt("id"))) continue;
+                                        pin.setString(1, rowItems(rs, cache));
+                                        pin.setString(2, rowOriginal(rs, cache));
+                                        pin.setInt(3, rs.getInt("id"));
+                                        pin.addBatch();
+                                        any = true;
+                                    }
+                                }
+                            }
+                            if (any) pin.executeBatch();
+                        }
                         for (int id : ids) {
-                            up.setString(1, data);
-                            up.setString(2, data);
-                            up.setInt(3, id);
+                            up.setInt(1, id);
                             up.addBatch();
                         }
                         up.executeBatch();
@@ -489,15 +585,18 @@ public class DatabaseManager {
                     if (!onlyClaimed) {
                         try (PreparedStatement ps = conn().prepareStatement("DELETE FROM mails WHERE batch_id = ?")) {
                             ps.setString(1, batchId);
-                            return ps.executeUpdate();
+                            int n = ps.executeUpdate();
+                            dropOrphanBatches();
+                            return n;
                         }
                     }
                     List<Integer> ids = new ArrayList<>();
-                    try (PreparedStatement ps = conn().prepareStatement("SELECT id, items FROM mails WHERE batch_id = ?")) {
+                    Map<String, String> cache = new HashMap<>();
+                    try (PreparedStatement ps = conn().prepareStatement("SELECT id, items, batch_id FROM mails WHERE batch_id = ?")) {
                         ps.setString(1, batchId);
                         try (ResultSet rs = ps.executeQuery()) {
                             while (rs.next()) {
-                                boolean empty = deserializeItems(rs.getString("items")).stream()
+                                boolean empty = deserializeItems(rowItems(rs, cache)).stream()
                                         .allMatch(i -> i == null || i.getType() == Material.AIR);
                                 if (empty) ids.add(rs.getInt("id"));
                             }
@@ -510,6 +609,7 @@ public class DatabaseManager {
                         }
                         del.executeBatch();
                     }
+                    dropOrphanBatches();
                     return ids.size();
                 } catch (Exception e) {
                     plugin.getLogger().warning(Msg.t("text.database.delete-batch.m1", "message", e.getMessage()));
@@ -524,14 +624,15 @@ public class DatabaseManager {
             synchronized (this) {
                 long cutoffTime = System.currentTimeMillis() - (days * 24L * 3600L * 1000L);
                 List<Integer> idsToDelete = new ArrayList<>();
-                String selectSql = "SELECT id, items, is_read FROM mails WHERE `timestamp` < ?";
+                String selectSql = "SELECT id, items, is_read, batch_id FROM mails WHERE `timestamp` < ?";
+                Map<String, String> cache = new HashMap<>();
                 try (PreparedStatement ps = conn().prepareStatement(selectSql)) {
                     ps.setLong(1, cutoffTime);
                     try (ResultSet rs = ps.executeQuery()) {
                         while (rs.next()) {
                             int id = rs.getInt("id");
                             int isRead = rs.getInt("is_read");
-                            String itemsStr = rs.getString("items");
+                            String itemsStr = rowItems(rs, cache);
                             
                             boolean shouldDelete = false;
                             if (deleteUnread) {
@@ -590,6 +691,7 @@ public class DatabaseManager {
                 }
                 
                 if (deletedCount > 0) {
+                    dropOrphanBatches();
                     org.bukkit.Bukkit.getConsoleSender().sendMessage(Msg.t("text.database.cleanup-expired-mails.m3", "deleted-count", deletedCount));
                 }
                 return deletedCount;
