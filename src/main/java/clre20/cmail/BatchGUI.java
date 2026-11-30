@@ -37,9 +37,9 @@ public final class BatchGUI implements Listener {
 
     static final String PERMISSION = "cmail.admin";
 
-    private static final String TITLE_LIST = "&5群發群組";
-    private static final String TITLE_ATTACH = "&5群組附件覆蓋";
-    private static final String TITLE_DELETE = "&4群組刪除確認";
+    private static final String TITLE_LIST = Msg.t("text.batch.misc.m1");
+    private static final String TITLE_ATTACH = Msg.t("text.batch.misc.m2");
+    private static final String TITLE_DELETE = Msg.t("text.batch.misc.m3");
 
     private enum Screen { LIST, ATTACH, DELETE }
 
@@ -67,13 +67,13 @@ public final class BatchGUI implements Listener {
         plugin.getDb().getBatchMails(batchId).thenAccept(mails -> Bukkit.getScheduler().runTask(plugin, () -> {
             if (!player.isOnline()) return;
             if (mails.isEmpty()) {
-                player.sendMessage(gui.color("&c[Cmail] 這個群組已經沒有郵件了。"));
+                player.sendMessage(gui.color(Msg.t("text.batch.open-list.m1")));
                 gui.openAdminMainMenu(player, 0);
                 return;
             }
             int pages = (mails.size() + 44) / 45;
             int p = Math.max(0, Math.min(page, pages - 1));
-            Inventory inv = CmailHolder.createInventory(54, gui.color(TITLE_LIST + " &8(" + mails.size() + " 封)"));
+            Inventory inv = CmailHolder.createInventory(54, gui.color(Msg.t("text.batch.open-list.m2", "title", TITLE_LIST, "mails", mails.size())), "batch", -1);
             SimpleDateFormat sdf = new SimpleDateFormat("yyyy/MM/dd HH:mm:ss");
             int claimed = 0;
             int returned = 0;
@@ -87,50 +87,50 @@ public final class BatchGUI implements Listener {
                 MailData m = mails.get(i);
                 long now = count(m.attachments());
                 long orig = count(m.originalAttachments());
-                inv.addItem(gui.createItem(m.returned() ? Material.WRITABLE_BOOK : Material.WRITTEN_BOOK,
-                        "&f郵件 ID: " + m.id(),
-                        "&7收件者: &e" + gui.getReceiverDisplayName(m.receiver()),
-                        "&7附件: &b" + now + " &7/ " + orig + (now < orig ? " &8(已領取部分)" : ""),
-                        "&7狀態: " + (m.returned() ? "&c已退回" : m.isRead() ? "&8已讀" : "&a未讀"),
-                        "&7時間: &7" + sdf.format(new Date(m.timestamp())),
+                inv.addItem(gui.withMailId(gui.createItem(m.returned() ? Material.WRITABLE_BOOK : Material.WRITTEN_BOOK,
+                        Msg.t("text.batch.open-list.m3", "id", m.id()),
+                        Msg.t("text.batch.open-list.m4", "receiver", gui.getReceiverDisplayName(m.receiver())),
+                        Msg.t("text.batch.open-list.m5", "now", now, "orig", orig, "partial", (now < orig ? Msg.t("text.status.partial") : "")),
+                        Msg.t("text.batch.open-list.m6", "read", Msg.t(m.returned() ? "text.status.returned" : m.isRead() ? "text.status.read" : "text.status.unread")),
+                        Msg.t("text.batch.open-list.m7", "timestamp", sdf.format(new Date(m.timestamp()))),
                         "",
-                        "&e左鍵進入預覽與編輯"));
+                        Msg.t("text.batch.open-list.m8")), m.id()));
             }
             ItemStack bg = gui.createItem(Material.BLACK_STAINED_GLASS_PANE, " ");
             for (int i = 45; i < 54; i++) inv.setItem(i, bg);
             MailData first = mails.get(0);
-            if (p > 0) inv.setItem(45, gui.createItem(Material.ARROW, "&e上一頁"));
-            inv.setItem(46, gui.createItem(Material.WRITABLE_BOOK, "&e修改全部內容",
-                    "&7目前內容: &f" + first.message(), "&7在聊天室輸入新的內容，整個群組一起修改", "&e左鍵開始輸入"));
-            inv.setItem(47, gui.createItem(Material.CHEST, "&b覆蓋附件",
-                    "&7放入新的附件，選擇覆蓋全部或只覆蓋沒動作的", "&e左鍵開啟"));
-            inv.setItem(48, gui.createItem(Material.TNT, "&c刪除群組",
-                    "&7可選擇全部刪除或只刪已領完的", "&e左鍵開啟"));
-            inv.setItem(49, gui.createItem(Material.PAPER, "&f群組資訊",
-                    "&7寄件者: &e" + gui.getSenderDisplayName(first.sender()),
-                    "&7郵件數: &f" + mails.size(),
-                    "&7已領完附件: &a" + claimed + " &7還有附件: &e" + unclaimed,
-                    "&7已退回: &c" + returned,
-                    "&7第 " + (p + 1) + " / " + pages + " 頁"));
-            inv.setItem(50, gui.createItem(Material.OAK_DOOR, "&7返回郵件總表"));
-            if (p < pages - 1) inv.setItem(53, gui.createItem(Material.ARROW, "&e下一頁"));
+            if (p > 0) inv.setItem(45, gui.createItem(Material.ARROW, Msg.t("text.batch.open-list.m9")));
+            inv.setItem(46, gui.createItem(Material.WRITABLE_BOOK, Msg.t("text.batch.open-list.m10"),
+                    Msg.t("text.batch.open-list.m11", "message", first.message()), Msg.t("text.batch.open-list.m12"), Msg.t("text.batch.open-list.m13")));
+            inv.setItem(47, gui.createItem(Material.CHEST, Msg.t("text.batch.open-list.m14"),
+                    Msg.t("text.batch.open-list.m15"), Msg.t("text.batch.open-list.m16")));
+            inv.setItem(48, gui.createItem(Material.TNT, Msg.t("text.batch.open-list.m17"),
+                    Msg.t("text.batch.open-list.m18"), Msg.t("text.batch.open-list.m19")));
+            inv.setItem(49, gui.createItem(Material.PAPER, Msg.t("text.batch.open-list.m20"),
+                    Msg.t("text.batch.open-list.m21", "sender", gui.getSenderDisplayName(first.sender())),
+                    Msg.t("text.batch.open-list.m22", "mails", mails.size()),
+                    Msg.t("text.batch.open-list.m23", "claimed", claimed, "unclaimed", unclaimed),
+                    Msg.t("text.batch.open-list.m24", "returned", returned),
+                    Msg.t("text.batch.open-list.m25", "p", (p + 1), "pages", pages)));
+            inv.setItem(50, gui.createItem(Material.OAK_DOOR, Msg.t("text.batch.open-list.m26")));
+            if (p < pages - 1) inv.setItem(53, gui.createItem(Material.ARROW, Msg.t("text.batch.open-list.m27")));
             show(player, new View(Screen.LIST, batchId, p, inv));
         }));
     }
 
     private void openAttach(Player player, String batchId) {
-        Inventory inv = CmailHolder.createInventory(54, gui.color(TITLE_ATTACH));
+        Inventory inv = CmailHolder.createInventory(54, gui.color(TITLE_ATTACH), "batch", -1);
         ItemStack bg = gui.createItem(Material.BLACK_STAINED_GLASS_PANE, " ");
         for (int i = 27; i < 54; i++) inv.setItem(i, bg);
-        inv.setItem(31, gui.createItem(Material.BOOK, "&f說明",
-                "&7把新的附件放進上面 3 排",
-                "&7每一封郵件都會換成這些附件（各一份）",
-                "&7關閉介面不會套用，放入的物品會還給你"));
-        inv.setItem(47, gui.createItem(Material.LIME_STAINED_GLASS_PANE, "&a覆蓋全部",
-                "&7群組裡每一封都換成新附件", "&c已經領過的人可以再領一次", "&e左鍵套用"));
-        inv.setItem(49, gui.createItem(Material.YELLOW_STAINED_GLASS_PANE, "&e只覆蓋沒動作的",
-                "&7只改附件沒被領過、沒被退回的郵件", "&7已經領過的不受影響", "&e左鍵套用"));
-        inv.setItem(51, gui.createItem(Material.RED_STAINED_GLASS_PANE, "&c取消", "&7返回群組，放入的物品會還給你"));
+        inv.setItem(31, gui.createItem(Material.BOOK, Msg.t("text.batch.open-attach.m1"),
+                Msg.t("text.batch.open-attach.m2"),
+                Msg.t("text.batch.open-attach.m3"),
+                Msg.t("text.batch.open-attach.m4")));
+        inv.setItem(47, gui.createItem(Material.LIME_STAINED_GLASS_PANE, Msg.t("text.batch.open-attach.m5"),
+                Msg.t("text.batch.open-attach.m6"), Msg.t("text.batch.open-attach.m7"), Msg.t("text.batch.open-attach.m8")));
+        inv.setItem(49, gui.createItem(Material.YELLOW_STAINED_GLASS_PANE, Msg.t("text.batch.open-attach.m9"),
+                Msg.t("text.batch.open-attach.m10"), Msg.t("text.batch.open-attach.m11"), Msg.t("text.batch.open-attach.m12")));
+        inv.setItem(51, gui.createItem(Material.RED_STAINED_GLASS_PANE, Msg.t("text.batch.open-attach.m13"), Msg.t("text.batch.open-attach.m14")));
         View v = new View(Screen.ATTACH, batchId, 0, inv);
         attaching.put(player.getUniqueId(), v);
         show(player, v);
@@ -144,14 +144,14 @@ public final class BatchGUI implements Listener {
                 if (count(m.attachments()) > 0) unclaimed++;
             }
             int done = mails.size() - unclaimed;
-            Inventory inv = CmailHolder.createInventory(27, gui.color(TITLE_DELETE));
+            Inventory inv = CmailHolder.createInventory(27, gui.color(TITLE_DELETE), "batch", -1);
             ItemStack bg = gui.createItem(Material.BLACK_STAINED_GLASS_PANE, " ");
             for (int i = 0; i < 27; i++) inv.setItem(i, bg);
-            inv.setItem(11, gui.createItem(Material.RED_STAINED_GLASS_PANE, "&4全部刪除（" + mails.size() + " 封）",
-                    "&7其中 &e" + unclaimed + " &7封還有附件沒領，會一起消失", "&c刪除後無法復原", "&e左鍵確認"));
-            inv.setItem(13, gui.createItem(Material.ORANGE_STAINED_GLASS_PANE, "&6只刪已領完的（" + done + " 封）",
-                    "&7還有附件沒領的郵件會留在群組裡", "&e左鍵確認"));
-            inv.setItem(15, gui.createItem(Material.GREEN_STAINED_GLASS_PANE, "&a取消", "&7返回群組"));
+            inv.setItem(11, gui.createItem(Material.RED_STAINED_GLASS_PANE, Msg.t("text.batch.open-delete.m1", "mails", mails.size()),
+                    Msg.t("text.batch.open-delete.m2", "unclaimed", unclaimed), Msg.t("text.batch.open-delete.m3"), Msg.t("text.batch.open-delete.m4")));
+            inv.setItem(13, gui.createItem(Material.ORANGE_STAINED_GLASS_PANE, Msg.t("text.batch.open-delete.m5", "done", done),
+                    Msg.t("text.batch.open-delete.m6"), Msg.t("text.batch.open-delete.m7")));
+            inv.setItem(15, gui.createItem(Material.GREEN_STAINED_GLASS_PANE, Msg.t("text.batch.open-delete.m8"), Msg.t("text.batch.open-delete.m9")));
             show(player, new View(Screen.DELETE, batchId, 0, inv));
         }));
     }
@@ -203,7 +203,7 @@ public final class BatchGUI implements Listener {
         if (v.screen() == Screen.LIST) {
             if (slot < 45) {
                 ItemStack item = event.getCurrentItem();
-                int id = mailId(item);
+                int id = gui.mailIdOf(item);
                 if (id >= 0) {
                     views.remove(player.getUniqueId());
                     gui.openMailPreview(player, id);
@@ -216,7 +216,7 @@ public final class BatchGUI implements Listener {
                 views.remove(player.getUniqueId());
                 chatEdit.put(player.getUniqueId(), v.batchId());
                 player.closeInventory();
-                player.sendMessage(gui.color("&e[Cmail] 請在聊天欄輸入群組的新內容（輸入 &ccancel &e取消）："));
+                player.sendMessage(gui.color(Msg.t("text.batch.on-click.m1")));
             } else if (slot == 47) {
                 openAttach(player, v.batchId());
             } else if (slot == 48) {
@@ -230,7 +230,7 @@ public final class BatchGUI implements Listener {
                 boolean onlyClaimed = slot == 13;
                 String batchId = v.batchId();
                 plugin.getDb().deleteBatch(batchId, onlyClaimed).thenAccept(n -> Bukkit.getScheduler().runTask(plugin, () -> {
-                    player.sendMessage(gui.color("&a[Cmail] 已刪除群組中的 " + n + " 封郵件。"));
+                    player.sendMessage(gui.color(Msg.t("text.batch.on-click.m2", "n", n)));
                     if (onlyClaimed) openList(player, batchId, 0);
                     else {
                         views.remove(player.getUniqueId());
@@ -243,17 +243,6 @@ public final class BatchGUI implements Listener {
         }
     }
 
-    /** 群組列表裡郵件的 ID（名稱「郵件 ID: x」，這是本插件產生的物品）。 */
-    private static int mailId(ItemStack item) {
-        if (item == null || item.getItemMeta() == null || item.getItemMeta().displayName() == null) return -1;
-        String name = PlainTextComponentSerializer.plainText().serialize(item.getItemMeta().displayName());
-        int i = name.lastIndexOf(' ');
-        try {
-            return name.startsWith("郵件 ID:") ? Integer.parseInt(name.substring(i + 1).trim()) : -1;
-        } catch (NumberFormatException e) {
-            return -1;
-        }
-    }
 
     private void applyAttachments(Player player, View v, boolean onlyUntouched) {
         List<ItemStack> items = new ArrayList<>();
@@ -262,7 +251,7 @@ public final class BatchGUI implements Listener {
             items.add(it == null || it.getType() == Material.AIR ? null : it.clone());
         }
         if (items.stream().allMatch(java.util.Objects::isNull)) {
-            player.sendMessage(gui.color("&c[Cmail] 請先把新的附件放進上面 3 排。"));
+            player.sendMessage(gui.color(Msg.t("text.batch.apply-attachments.m1")));
             return;
         }
         // 物品交給郵件：先從介面移走，關閉時就不會退還
@@ -274,9 +263,9 @@ public final class BatchGUI implements Listener {
                     if (n == 0) {
                         // 沒有任何郵件被修改：物品還給管理員
                         giveBack(player, items);
-                        player.sendMessage(gui.color("&e[Cmail] 沒有符合條件的郵件，附件已退還給你。"));
+                        player.sendMessage(gui.color(Msg.t("text.batch.apply-attachments.m2")));
                     } else {
-                        player.sendMessage(gui.color("&a[Cmail] 已覆蓋 " + n + " 封郵件的附件。"));
+                        player.sendMessage(gui.color(Msg.t("text.batch.apply-attachments.m3", "n", n)));
                     }
                     openList(player, batchId, 0);
                 }));
@@ -338,14 +327,14 @@ public final class BatchGUI implements Listener {
         String message = PlainTextComponentSerializer.plainText().serialize(event.message()).trim();
         Player player = event.getPlayer();
         if (message.equalsIgnoreCase("cancel") || message.isEmpty()) {
-            player.sendMessage(gui.color("&c[Cmail] 已取消修改群組內容。"));
+            player.sendMessage(gui.color(Msg.t("text.batch.on-chat.m1")));
             openListLater(player, batchId, 0);
             return;
         }
         if (message.length() > 1000) message = message.substring(0, 1000);
         plugin.getDb().updateBatchMessage(batchId, message).thenAccept(n -> Bukkit.getScheduler().runTask(plugin, () -> {
             if (!player.isOnline()) return;
-            player.sendMessage(gui.color("&a[Cmail] 已修改群組中 " + n + " 封郵件的內容。"));
+            player.sendMessage(gui.color(Msg.t("text.batch.on-chat.m2", "n", n)));
             openList(player, batchId, 0);
         }));
     }

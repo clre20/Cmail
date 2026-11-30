@@ -48,12 +48,12 @@ public final class DiscordLinkHook {
         }
         if (discordLinkUsesMysql(plugin)) {
             return CompletableFuture.failedFuture(new IllegalStateException(
-                    "DiscordLink 使用 MySQL，需要 DiscordLink 插件啟用中才能讀取綁定名單"));
+                    Msg.t("text.discord.get-linked-players.m1")));
         }
         File dbFile = resolveDatabaseFile(plugin);
         return CompletableFuture.supplyAsync(() -> {
             if (!dbFile.isFile()) {
-                throw new IllegalStateException("找不到 DiscordLink 資料庫: " + dbFile.getAbsolutePath());
+                throw new IllegalStateException(Msg.t("text.discord.get-linked-players.m2", "absolute-path", dbFile.getAbsolutePath()));
             }
             Properties props = new Properties();
             props.setProperty("open_mode", "1"); // SQLITE_OPEN_READONLY
@@ -69,7 +69,7 @@ public final class DiscordLinkHook {
                     } catch (IllegalArgumentException | NullPointerException ignored) {}
                 }
             } catch (Exception e) {
-                throw new IllegalStateException("讀取 DiscordLink 資料庫失敗: " + e.getMessage(), e);
+                throw new IllegalStateException(Msg.t("text.discord.get-linked-players.m3", "message", e.getMessage()), e);
             }
             return list;
         });

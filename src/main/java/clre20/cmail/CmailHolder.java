@@ -12,13 +12,30 @@ import org.jspecify.annotations.NullMarked;
 @NullMarked
 public final class CmailHolder implements InventoryHolder {
     private Inventory inventory;
+    private final String type;
+    private final int id;
 
-    private CmailHolder() {}
+    private CmailHolder(String type, int id) {
+        this.type = type;
+        this.id = id;
+    }
 
-    public static Inventory createInventory(int size, Component title) {
-        CmailHolder holder = new CmailHolder();
+    /**
+     * @param type 介面種類（處理點擊時用它判斷，不看標題；標題可以在 messages.yml 自由修改）
+     * @param id   介面對應的郵件 ID（沒有時 -1）
+     */
+    public static Inventory createInventory(int size, Component title, String type, int id) {
+        CmailHolder holder = new CmailHolder(type, id);
         holder.inventory = Bukkit.createInventory(holder, size, title);
         return holder.inventory;
+    }
+
+    public String type() {
+        return type;
+    }
+
+    public int id() {
+        return id;
     }
 
     @Override

@@ -40,9 +40,9 @@ public class DatabaseManager {
             SqlStore.Settings settings = SqlStore.Settings.load(plugin,
                     plugin.getConfig().getConfigurationSection("database"), "mails.db", "cmail_");
             sql = SqlStore.openAndMigrate(plugin, settings, TABLES, DatabaseManager::schema);
-            plugin.getLogger().info("已連接資料庫（" + settings.type().key() + "：" + settings.describe() + "）");
+            plugin.getLogger().info(Msg.t("text.database.init.m1", "key", settings.type().key(), "describe", settings.describe()));
         } catch (SQLException e) {
-            plugin.getLogger().severe("資料庫初始化失敗：" + e.getMessage());
+            plugin.getLogger().severe(Msg.t("text.database.init.m2", "message", e.getMessage()));
             e.printStackTrace();
         }
     }
@@ -62,7 +62,7 @@ public class DatabaseManager {
 
     /** 目前的連線（MySQL 斷線時自動重連；只在 synchronized 區塊內使用）。 */
     private Connection conn() throws SQLException {
-        if (sql == null) throw new SQLException("資料庫未開啟");
+        if (sql == null) throw new SQLException(Msg.t("text.database.conn.m1"));
         return sql.connection();
     }
 
@@ -70,7 +70,7 @@ public class DatabaseManager {
     public synchronized void close() {
         if (sql != null) {
             sql.close();
-            plugin.getLogger().info("已關閉資料庫連線。");
+            plugin.getLogger().info(Msg.t("text.database.close.m1"));
         }
     }
 
@@ -87,9 +87,9 @@ public class DatabaseManager {
                     ps.setString(5, serialized);
                     ps.setLong(6, System.currentTimeMillis());
                     ps.executeUpdate();
-                    org.bukkit.Bukkit.getConsoleSender().sendMessage("§e[Cmail] §e[Mail] 郵件寄送成功並存入數據庫 (發送者: " + sender + " -> 接收者: " + receiver + ")");
+                    org.bukkit.Bukkit.getConsoleSender().sendMessage(Msg.t("text.database.save-mail.m1", "sender", sender, "receiver", receiver));
                 } catch (Exception e) { 
-                    org.bukkit.Bukkit.getConsoleSender().sendMessage("§e[Cmail] §c[Mail] 儲存郵件至數據庫時出錯:");
+                    org.bukkit.Bukkit.getConsoleSender().sendMessage(Msg.t("text.database.save-mail.m2"));
                     e.printStackTrace(); 
                 }
             }
@@ -115,7 +115,7 @@ public class DatabaseManager {
                         }
                     }
                 } catch (Exception e) { 
-                    org.bukkit.Bukkit.getConsoleSender().sendMessage("§e[Cmail] §c[Mail] 從數據庫讀取玩家郵件時出錯 (" + receiver + "):");
+                    org.bukkit.Bukkit.getConsoleSender().sendMessage(Msg.t("text.database.get-mails.m1", "receiver", receiver));
                     e.printStackTrace(); 
                 }
                 return list;
@@ -129,9 +129,9 @@ public class DatabaseManager {
                 try (PreparedStatement ps = conn().prepareStatement("UPDATE mails SET is_read = 1 WHERE id = ?")) {
                     ps.setInt(1, id);
                     ps.executeUpdate();
-                    org.bukkit.Bukkit.getConsoleSender().sendMessage("§e[Cmail] §a[Mail] 郵件標記為已讀成功 (ID: " + id + ")");
+                    org.bukkit.Bukkit.getConsoleSender().sendMessage(Msg.t("text.database.mark-as-read.m1", "id", id));
                 } catch (SQLException e) { 
-                    org.bukkit.Bukkit.getConsoleSender().sendMessage("§e[Cmail] §c[Mail] 標記郵件為已讀時出錯 (ID: " + id + "):");
+                    org.bukkit.Bukkit.getConsoleSender().sendMessage(Msg.t("text.database.mark-as-read.m2", "id", id));
                     e.printStackTrace(); 
                 }
             }
@@ -154,7 +154,7 @@ public class DatabaseManager {
                                 rs.getInt("is_read") == 1, rs.getString("batch_id"), rs.getInt("returned") == 1));
                     }
                 } catch (Exception e) { 
-                    org.bukkit.Bukkit.getConsoleSender().sendMessage("§e[Cmail] §c[Mail] 讀取所有郵件時出錯:");
+                    org.bukkit.Bukkit.getConsoleSender().sendMessage(Msg.t("text.database.get-all-mails.m1"));
                     e.printStackTrace(); 
                 }
                 return list;
@@ -171,9 +171,9 @@ public class DatabaseManager {
                     ps.setString(2, serializeItems(newItems));
                     ps.setInt(3, id);
                     ps.executeUpdate();
-                    org.bukkit.Bukkit.getConsoleSender().sendMessage("§e[Cmail] §a[Mail] 成功更新郵件內容 (ID: " + id + ")");
+                    org.bukkit.Bukkit.getConsoleSender().sendMessage(Msg.t("text.database.update-mail.m1", "id", id));
                 } catch (Exception e) { 
-                    org.bukkit.Bukkit.getConsoleSender().sendMessage("§e[Cmail] §c[Mail] 更新郵件時出錯 (ID: " + id + "):");
+                    org.bukkit.Bukkit.getConsoleSender().sendMessage(Msg.t("text.database.update-mail.m2", "id", id));
                     e.printStackTrace(); 
                 }
             }
@@ -268,9 +268,9 @@ public class DatabaseManager {
                 try (PreparedStatement ps = conn().prepareStatement(sql)) {
                     ps.setInt(1, id);
                     ps.executeUpdate();
-                    org.bukkit.Bukkit.getConsoleSender().sendMessage("§e[Cmail] §a[Mail] 成功刪除郵件 (ID: " + id + ")");
+                    org.bukkit.Bukkit.getConsoleSender().sendMessage(Msg.t("text.database.delete-mail.m1", "id", id));
                 } catch (SQLException e) {
-                    org.bukkit.Bukkit.getConsoleSender().sendMessage("§e[Cmail] §c[Mail] 刪除郵件時出錯 (ID: " + id + "):");
+                    org.bukkit.Bukkit.getConsoleSender().sendMessage(Msg.t("text.database.delete-mail.m2", "id", id));
                     e.printStackTrace();
                 }
             }
@@ -289,7 +289,7 @@ public class DatabaseManager {
                             String originalReceiver = rs.getString("receiver");
                             String originalMsg = rs.getString("message");
                             
-                            String newMsg = originalMsg.startsWith("[退回] ") ? originalMsg : "[退回] " + originalMsg;
+                            String newMsg = originalMsg.startsWith(Msg.t("text.status.returned-prefix")) ? originalMsg : Msg.t("text.status.returned-prefix") + originalMsg;
                             
                             String updateSql = "UPDATE mails SET sender = ?, receiver = ?, message = ?, is_read = 0, `timestamp` = ?, returned = 1 WHERE id = ?";
                             try (PreparedStatement ups = conn().prepareStatement(updateSql)) {
@@ -299,12 +299,12 @@ public class DatabaseManager {
                                 ups.setLong(4, System.currentTimeMillis());
                                 ups.setInt(5, id);
                                 ups.executeUpdate();
-                                org.bukkit.Bukkit.getConsoleSender().sendMessage("§e[Cmail] §a[Mail] 郵件退信成功 (ID: " + id + ")");
+                                org.bukkit.Bukkit.getConsoleSender().sendMessage(Msg.t("text.database.return-mail.m2", "id", id));
                             }
                         }
                     }
                 } catch (SQLException e) {
-                    org.bukkit.Bukkit.getConsoleSender().sendMessage("§e[Cmail] §c[Mail] 退回郵件時出錯 (ID: " + id + "):");
+                    org.bukkit.Bukkit.getConsoleSender().sendMessage(Msg.t("text.database.return-mail.m3", "id", id));
                     e.printStackTrace();
                 }
             }
@@ -317,13 +317,13 @@ public class DatabaseManager {
             for (org.bukkit.OfflinePlayer target : org.bukkit.Bukkit.getOfflinePlayers()) {
                 receivers.add(target.getUniqueId());
             }
-            insertBatch(sender, receivers, msg, items, "全服郵件");
+            insertBatch(sender, receivers, msg, items, Msg.t("text.database.save-broadcast-mail.m1"));
         });
     }
 
     /** 一次寄送同一封郵件給多位收件者 (例如所有已綁定 Discord 的玩家) */
     public CompletableFuture<Void> saveMailToMany(UUID sender, java.util.Collection<UUID> receivers, String msg, List<ItemStack> items) {
-        return CompletableFuture.runAsync(() -> insertBatch(sender, receivers, msg, items, "多人郵件 (" + receivers.size() + " 位)"));
+        return CompletableFuture.runAsync(() -> insertBatch(sender, receivers, msg, items, Msg.t("text.database.save-mail-to-many.m1", "receivers", receivers.size())));
     }
 
     private synchronized void insertBatch(UUID sender, java.util.Collection<UUID> receivers, String msg, List<ItemStack> items, String label) {
@@ -347,7 +347,7 @@ public class DatabaseManager {
                 }
                 ps.executeBatch();
                 conn().commit();
-                org.bukkit.Bukkit.getConsoleSender().sendMessage("§e[Cmail] §a[Mail] " + label + "發送成功！");
+                org.bukkit.Bukkit.getConsoleSender().sendMessage(Msg.t("text.database.insert-batch.m1", "label", label));
             } catch (Exception e) {
                 conn().rollback();
                 throw e;
@@ -355,7 +355,7 @@ public class DatabaseManager {
                 conn().setAutoCommit(true);
             }
         } catch (Exception e) {
-            org.bukkit.Bukkit.getConsoleSender().sendMessage("§e[Cmail] §c[Mail] 發送" + label + "時出錯:");
+            org.bukkit.Bukkit.getConsoleSender().sendMessage(Msg.t("text.database.insert-batch.m2", "label", label));
             e.printStackTrace();
         }
     }
@@ -381,7 +381,7 @@ public class DatabaseManager {
                         }
                     }
                 } catch (Exception e) {
-                    plugin.getLogger().warning("讀取群組郵件失敗：" + e.getMessage());
+                    plugin.getLogger().warning(Msg.t("text.database.get-batch-mails.m1", "message", e.getMessage()));
                 }
                 return list;
             }
@@ -397,7 +397,7 @@ public class DatabaseManager {
                     ps.setString(2, batchId);
                     return ps.executeUpdate();
                 } catch (SQLException e) {
-                    plugin.getLogger().warning("修改群組內容失敗：" + e.getMessage());
+                    plugin.getLogger().warning(Msg.t("text.database.update-batch-message.m1", "message", e.getMessage()));
                     return 0;
                 }
             }
@@ -447,7 +447,7 @@ public class DatabaseManager {
                     }
                     return ids.size();
                 } catch (Exception e) {
-                    plugin.getLogger().warning("覆蓋群組附件失敗：" + e.getMessage());
+                    plugin.getLogger().warning(Msg.t("text.database.update-batch-attachments.m1", "message", e.getMessage()));
                     return 0;
                 }
             }
@@ -497,7 +497,7 @@ public class DatabaseManager {
                     }
                     return ids.size();
                 } catch (Exception e) {
-                    plugin.getLogger().warning("刪除群組郵件失敗：" + e.getMessage());
+                    plugin.getLogger().warning(Msg.t("text.database.delete-batch.m1", "message", e.getMessage()));
                     return 0;
                 }
             }
@@ -541,7 +541,7 @@ public class DatabaseManager {
                         }
                     }
                 } catch (SQLException e) {
-                    org.bukkit.Bukkit.getConsoleSender().sendMessage("§e[Cmail] §c[Cleanup] 讀取過期郵件時出錯:");
+                    org.bukkit.Bukkit.getConsoleSender().sendMessage(Msg.t("text.database.cleanup-expired-mails.m1"));
                     e.printStackTrace();
                 }
                 
@@ -570,12 +570,12 @@ public class DatabaseManager {
                         conn().setAutoCommit(true);
                     }
                 } catch (SQLException e) {
-                    org.bukkit.Bukkit.getConsoleSender().sendMessage("§e[Cmail] §c[Cleanup] 刪除過期郵件時出錯:");
+                    org.bukkit.Bukkit.getConsoleSender().sendMessage(Msg.t("text.database.cleanup-expired-mails.m2"));
                     e.printStackTrace();
                 }
                 
                 if (deletedCount > 0) {
-                    org.bukkit.Bukkit.getConsoleSender().sendMessage("§e[Cmail] §a[Cleanup] 成功清理了 " + deletedCount + " 封過期郵件。");
+                    org.bukkit.Bukkit.getConsoleSender().sendMessage(Msg.t("text.database.cleanup-expired-mails.m3", "deleted-count", deletedCount));
                 }
                 return deletedCount;
             }

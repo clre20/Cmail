@@ -21,7 +21,7 @@ Cmail 是一款專為 Paper 26.3 (標準穩定版) (Minecraft 1.21.x+) 伺服器
 * **Vault 經濟整合**：
   * 可啟用發信手續費與附件手續費，並在玩家寄信時顯示扣款確認界面。
 * **發信人自訂**：
-  * 系統發送的信件（如禮包、後台信件）之發信人名稱可於 `config.yml` 中自由配置，支援色彩代碼。
+  * 系統發送的信件（如禮包、後台信件）之發信人名稱可於 `messages.yml` 中自由配置，支援色彩代碼。
 * **自動清理機制**：
   * 定時自動清理過期郵件，可設定保留天數及是否清理未讀/含附件郵件。
 * **DiscordLink 整合 (`link_dc_player` / `online_link_dc_player`)**：
@@ -41,7 +41,8 @@ Cmail 是一款專為 Paper 26.3 (標準穩定版) (Minecraft 1.21.x+) 伺服器
 | `/cmail send <玩家 或 all 或 link_dc_player 或 online_link_dc_player> <訊息>` | 撰寫郵件並開啟附件放置 GUI（`all` 發給全服、`link_dc_player` 發給所有已綁定 Discord 的玩家、`online_link_dc_player` 發給已綁定 Discord 且在線上的玩家） | 僅限玩家 | `all` / `link_dc_player` / `online_link_dc_player` 需 `cmail.admin` / 普通為 `cmail.use` | 所有人 |
 | `/cmail help` | 顯示指令說明清單 | 遊戲內 / 控制台 | `cmail.use` | 所有人 |
 | `/cmail admin` | 開啟管理員審查選單 | 僅限玩家 | `cmail.admin` | OP |
-| `/cmail reload` | 重新載入設定檔 | 遊戲內 / 控制台 | `cmail.admin` | OP |
+| `/cmail reload` | 重新載入 `config.yml` 與 `messages.yml` | 遊戲內 / 控制台 | `cmail.admin` | OP |
+| `/cmail version` | 查看版本並向 GitHub 檢查更新 | 遊戲內 / 控制台 | `cmail.version` | OP |
 | `/cmail savepack <禮包名稱>` | 在遊戲內打包道具為禮包範本 | 僅限玩家 | `cmail.admin` | OP |
 | `/cmail sendpack <玩家1,玩家2,... 或 all 或 link_dc_player 或 online_link_dc_player> <禮包名稱> <訊息>` | 發送禮包範本給指定玩家、全服或所有已綁定 Discord 的玩家 | 遊戲內 / 控制台 | `cmail.admin` | OP |
 | `/cmail consolesend <玩家1,玩家2,... 或 link_dc_player 或 online_link_dc_player> <訊息> [材質:格位:數量]...` | 透過純指令發送特定排列的道具給多位玩家或所有已綁定 Discord 的玩家 | 遊戲內 / 控制台 | 控制台無限制 / `cmail.admin` | OP |
@@ -96,9 +97,9 @@ cmail consolesend link_dc_player 綁定獎勵 DIAMOND:0:5
 
 ## 設定檔新增訊息
 
-以下訊息可於 `config.yml` 的 `messages` 區塊自訂：
+所有顯示文字（聊天訊息、介面標題、物品名稱與說明）都放在 `messages.yml`，可自行修改。從舊版升級時，`config.yml` 裡的文字會在第一次啟動時自動搬過去。以下是 `messages` 區塊的訊息：
 
-> **設定檔自動補齊**：插件啟動或執行 `/cmail reload` 時，若伺服器上的 `config.yml` 缺少新版欄位，會自動補上預設值與註解，原有的設定值不會被覆蓋。`help-menu` 會保留自訂內容，只會將舊版錯誤的 `/cmail sendall` 修正為 `/cmail send all`，並補上 `link_dc_player` / `online_link_dc_player` 說明。
+> **設定檔自動補齊**：插件啟動或執行 `/cmail reload` 時，若伺服器上的 `config.yml` 或 `messages.yml` 缺少新版欄位，會自動補上預設值與註解，原有的設定值不會被覆蓋。`help-menu` 會保留自訂內容，只會將舊版錯誤的 `/cmail sendall` 修正為 `/cmail send all`，並補上 `link_dc_player` / `online_link_dc_player` 說明。
 
 | 欄位 | 說明 |
 | :--- | :--- |
@@ -132,7 +133,7 @@ Cmail is a virtual mail and gift package plugin designed specifically for Paper 
 * **Vault Economy Support**:
   * Optionally configure mail sending fees and attachment fees, complete with a fee confirmation interface when players compose mail.
 * **Custom Sender Profiles**:
-  * The sender display name for automated mail (such as reward packages or administrative mail) can be customized in `config.yml` with color code support.
+  * The sender display name for automated mail (such as reward packages or administrative mail) can be customized in `messages.yml` with color code support.
 * **Automated Mail Cleanup**:
   * Periodically purges expired mail according to configured retention periods, with options to preserve or clear unread mail and mail with unclaimed attachments.
 * **DiscordLink Integration (`link_dc_player` / `online_link_dc_player`)**:
@@ -152,7 +153,8 @@ The primary command for this plugin is `/cmail`.
 | `/cmail send <player\|all\|link_dc_player\|online_link_dc_player> <message>` | Compose mail and open attachment placement GUI (`all` for all players, `link_dc_player` for all Discord-linked players, `online_link_dc_player` for online Discord-linked players) | Player only | `all` / `link_dc_player` / `online_link_dc_player` require `cmail.admin` / Standard: `cmail.use` | Everyone |
 | `/cmail help` | Display command help list | In-game / Console | `cmail.use` | Everyone |
 | `/cmail admin` | Open admin inspection GUI | Player only | `cmail.admin` | OP |
-| `/cmail reload` | Reload configuration files | In-game / Console | `cmail.admin` | OP |
+| `/cmail reload` | Reload `config.yml` and `messages.yml` | In-game / Console | `cmail.admin` | OP |
+| `/cmail version` | Show version and check GitHub for updates | In-game / Console | `cmail.version` | OP |
 | `/cmail savepack <package_name>` | Package inventory items into a gift template in-game | Player only | `cmail.admin` | OP |
 | `/cmail sendpack <player1,player2...\|all\|link_dc_player\|online_link_dc_player> <package_name> <message>` | Send a package template to specified players, the entire server, or all Discord-linked players | In-game / Console | `cmail.admin` | OP |
 | `/cmail consolesend <player1,player2...\|link_dc_player\|online_link_dc_player> <message> [MATERIAL:SLOT:AMOUNT]...` | Send specific items in designated slots to players via command | In-game / Console | Console unrestricted / `cmail.admin` | OP |
@@ -219,3 +221,10 @@ The following messages can be configured under the `messages` section of `config
 | `link-dc-unavailable` | Failed to load DiscordLink database records |
 | `online-link-dc-sent` | Successfully sent mail to online Discord-linked players; `%n%` represents the recipient count |
 | `online-link-dc-empty` | No Discord-linked players are currently online |
+
+## 檢查更新
+
+* 啟動時在背景向 GitHub Releases 檢查一次，結果快取 10 分鐘，不會定時輪詢。
+* 具備 `cmail.version` 權限的玩家登入 3 秒後，若有新版本會收到提醒。
+* `config.yml` 的 `update-checker.check-on-startup`、`update-checker.notify-on-join` 可分別關閉。
+* 有安裝 HttpHub 時改由 HttpHub 統一檢查與提醒，不會重複。

@@ -19,3 +19,6 @@ permissions:
   cmail.admin:
     description: 允許管理員重載 Cmail 設定檔
     default: op
+  cmail.version:
+    description: 查看版本與檢查更新、登入時收到新版本提醒
+    default: op

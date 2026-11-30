@@ -56,29 +56,29 @@ public class MailGUI implements Listener {
     }
 
     private Component getFormattedMessage(String path) {
-        String msg = plugin.getConfig().getString(path, "");
-        String prefix = plugin.getConfig().getString("prefix", "");
+        String msg = Msg.t(path);
+        String prefix = Msg.t("prefix");
         msg = msg.replace("%prefix%", prefix);
         return color(msg);
     }
 
     String getSenderDisplayName(java.util.UUID senderUUID) {
         if (senderUUID.equals(new java.util.UUID(0L, 0L))) {
-            String rawName = plugin.getConfig().getString("system-sender-name", "&4[伺服器]");
+            String rawName = Msg.t("system-sender-name");
             return LegacyComponentSerializer.legacySection().serialize(
                     LegacyComponentSerializer.legacyAmpersand().deserialize(rawName)
             );
         }
         String name = Bukkit.getOfflinePlayer(senderUUID).getName();
-        return name != null ? name : "未知玩家 (" + senderUUID.toString().substring(0, 8) + ")";
+        return name != null ? name : Msg.t("text.mail.get-sender-display-name.m1", "uuid", senderUUID.toString().substring(0, 8));
     }
 
     String getReceiverDisplayName(java.util.UUID receiverUUID) {
         if (receiverUUID.equals(new java.util.UUID(0L, 0L))) {
-            return "§a[全服玩家]";
+            return Msg.t("text.mail.get-receiver-display-name.m1");
         }
         String name = Bukkit.getOfflinePlayer(receiverUUID).getName();
-        return name != null ? name : "未知玩家 (" + receiverUUID.toString().substring(0, 8) + ")";
+        return name != null ? name : Msg.t("text.mail.get-receiver-display-name.m2", "uuid", receiverUUID.toString().substring(0, 8));
     }
 
     private void playSound(Player player, String configPath, String defaultSound) {
@@ -149,16 +149,16 @@ public class MailGUI implements Listener {
     }
 
     public void openMainMenu(Player player) {
-        Inventory inv = CmailHolder.createInventory(27, color(plugin.getConfig().getString("gui.main.title", "&9郵件管理")));
+        Inventory inv = CmailHolder.createInventory(27, color(Msg.t("gui.main.title")), "main", -1);
         
         Material inboxMat = Material.matchMaterial(plugin.getConfig().getString("gui.main.inbox-button.material", "CHEST"));
         if (inboxMat == null) inboxMat = Material.CHEST;
-        inv.setItem(11, createItem(inboxMat, plugin.getConfig().getString("gui.main.inbox-button.name", "&a查看收件箱")));
+        inv.setItem(11, createItem(inboxMat, Msg.t("gui.main.inbox-button.name")));
         
         Material sendMat = Material.matchMaterial(plugin.getConfig().getString("gui.main.send-button.material", "PAPER"));
         if (sendMat == null) sendMat = Material.PAPER;
-        List<String> sendLore = plugin.getConfig().getStringList("gui.main.send-button.lore");
-        inv.setItem(15, createItem(sendMat, plugin.getConfig().getString("gui.main.send-button.name", "&b寄送新郵件"), sendLore.toArray(new String[0])));
+        List<String> sendLore = Msg.lines("gui.main.send-button.lore");
+        inv.setItem(15, createItem(sendMat, Msg.t("gui.main.send-button.name"), sendLore.toArray(new String[0])));
         
         player.openInventory(inv);
         playSound(player, "sounds.open-gui", "UI_TOAST_IN");
@@ -172,7 +172,7 @@ public class MailGUI implements Listener {
         inboxPages.put(player.getUniqueId(), page);
         plugin.getDb().getMails(player.getUniqueId(), false).thenAccept(mails -> {
             Bukkit.getScheduler().runTask(plugin, () -> {
-                Inventory inv = CmailHolder.createInventory(54, color(plugin.getConfig().getString("gui.inbox.title", "&9收件箱")));
+                Inventory inv = CmailHolder.createInventory(54, color(Msg.t("gui.inbox.title")), "inbox", -1);
                 
                 String unreadMatStr = plugin.getConfig().getString("gui.inbox.mail-item.unread-material", "BOOK");
                 String readMatStr = plugin.getConfig().getString("gui.inbox.mail-item.read-material", "PAPER");
@@ -181,8 +181,8 @@ public class MailGUI implements Listener {
                 Material readMat = Material.matchMaterial(readMatStr);
                 if (readMat == null) readMat = Material.PAPER;
                 
-                String mailNameTemplate = plugin.getConfig().getString("gui.inbox.mail-item.name", "&f來自: &e%sender%");
-                List<String> mailLoreTemplates = plugin.getConfig().getStringList("gui.inbox.mail-item.lore");
+                String mailNameTemplate = Msg.t("gui.inbox.mail-item.name");
+                List<String> mailLoreTemplates = Msg.lines("gui.inbox.mail-item.lore");
                 
                 int start = page * 45;
                 int end = Math.min(start + 45, mails.size());
@@ -197,11 +197,11 @@ public class MailGUI implements Listener {
                     for (String line : mailLoreTemplates) {
                         mailLore.add(line.replace("%message%", mail.message())
                                          .replace("%id%", String.valueOf(mail.id()))
-                                         .replace("%status%", mail.isRead() ? "&8已讀" : "&a未讀"));
+                                         .replace("%status%", mail.isRead() ? Msg.t("text.mail.open-inbox.m1") : Msg.t("text.mail.open-inbox.m2")));
                     }
                     mailLore.add("");
-                    mailLore.add("&e點擊打開並查看詳細郵件");
-                    inv.addItem(createItem(mailMat, mailName, mailLore.toArray(new String[0])));
+                    mailLore.add(Msg.t("text.mail.open-inbox.m3"));
+                    inv.addItem(withMailId(createItem(mailMat, mailName, mailLore.toArray(new String[0])), mail.id()));
                 }
                 
                 // Footer Row (45-53)
@@ -211,16 +211,16 @@ public class MailGUI implements Listener {
                 }
                 
                 if (page > 0) {
-                    inv.setItem(45, createItem(Material.ARROW, "&e上一頁"));
+                    inv.setItem(45, createItem(Material.ARROW, Msg.t("text.mail.open-inbox.m4")));
                 }
                 
                 // 一鍵領取按鈕
-                inv.setItem(47, createItem(Material.CHEST, "&a一鍵領取所有附件", "&7點擊領取所有未讀信件中的附件"));
+                inv.setItem(47, createItem(Material.CHEST, Msg.t("text.mail.open-inbox.m5"), Msg.t("text.mail.open-inbox.m6")));
                 
-                inv.setItem(49, createItem(Material.PAPER, "&b第 " + (page + 1) + " 頁"));
+                inv.setItem(49, createItem(Material.PAPER, Msg.t("text.mail.open-inbox.m7", "page", (page + 1))));
                 
                 if (end < mails.size()) {
-                    inv.setItem(53, createItem(Material.ARROW, "&e下一頁"));
+                    inv.setItem(53, createItem(Material.ARROW, Msg.t("text.mail.open-inbox.m8")));
                 }
                 
                 player.openInventory(inv);
@@ -235,7 +235,7 @@ public class MailGUI implements Listener {
 
     public void openSendGUI(Player player, SendTarget target, List<UUID> receivers, String message) {
         pendingMails.put(player.getUniqueId(), new PendingMail(target, receivers, message, new ArrayList<>()));
-        Inventory inv = CmailHolder.createInventory(36, color(plugin.getConfig().getString("gui.send.title", "&9放入附件 (按確認送出)")));
+        Inventory inv = CmailHolder.createInventory(36, color(Msg.t("gui.send.title")), "send", -1);
 
         Material bgMat = Material.matchMaterial(plugin.getConfig().getString("gui.send.background.material", "BLACK_STAINED_GLASS_PANE"));
         if (bgMat == null) bgMat = Material.BLACK_STAINED_GLASS_PANE;
@@ -243,11 +243,11 @@ public class MailGUI implements Listener {
         
         Material confirmMat = Material.matchMaterial(plugin.getConfig().getString("gui.send.confirm-button.material", "GREEN_STAINED_GLASS_PANE"));
         if (confirmMat == null) confirmMat = Material.GREEN_STAINED_GLASS_PANE;
-        ItemStack confirmBtn = createItem(confirmMat, plugin.getConfig().getString("gui.send.confirm-button.name", "&a[確認送出]"));
+        ItemStack confirmBtn = createItem(confirmMat, Msg.t("gui.send.confirm-button.name"));
         
         Material cancelMat = Material.matchMaterial(plugin.getConfig().getString("gui.send.cancel-button.material", "RED_STAINED_GLASS_PANE"));
         if (cancelMat == null) cancelMat = Material.RED_STAINED_GLASS_PANE;
-        ItemStack cancelBtn = createItem(cancelMat, plugin.getConfig().getString("gui.send.cancel-button.name", "&c[取消寄送]"));
+        ItemStack cancelBtn = createItem(cancelMat, Msg.t("gui.send.cancel-button.name"));
 
         for (int i = 27; i < 36; i++) {
             if (i == 29) {
@@ -269,7 +269,7 @@ public class MailGUI implements Listener {
                 plugin.getDb().markAsRead(id);
                 
                 Bukkit.getScheduler().runTask(plugin, () -> {
-                    Inventory inv = CmailHolder.createInventory(54, color("&9讀取郵件 #" + id));
+                    Inventory inv = CmailHolder.createInventory(54, color(Msg.t("text.mail.open-mail-read.m1", "id", id)), "read", id);
                     
                     // Header Row (0-8)
                     ItemStack bg = createItem(Material.BLACK_STAINED_GLASS_PANE, " ");
@@ -279,22 +279,22 @@ public class MailGUI implements Listener {
                     
                     String senderName = getSenderDisplayName(mail.sender());
                     
-                    ItemStack info = createItem(Material.BOOK, "&f信件詳細資訊",
-                            "&7發送者: &e" + senderName,
-                            "&7文字內容: &f" + mail.message(),
-                            "&7狀態: &8已讀");
+                    ItemStack info = createItem(Material.BOOK, Msg.t("text.mail.open-mail-read.m2"),
+                            Msg.t("text.mail.open-mail-read.m3", "sender-name", senderName),
+                            Msg.t("text.mail.open-mail-read.m4", "message", mail.message()),
+                            Msg.t("text.mail.open-mail-read.m5"));
                     inv.setItem(0, info);
                     
-                    ItemStack returnBtn = createItem(Material.RECOVERY_COMPASS, "&c退回郵件", "&7點擊將此信件與剩餘附件退回給原寄件者");
+                    ItemStack returnBtn = createItem(Material.RECOVERY_COMPASS, Msg.t("text.mail.open-mail-read.m6"), Msg.t("text.mail.open-mail-read.m7"));
                     inv.setItem(2, returnBtn);
                     
-                    ItemStack deleteBtn = createItem(Material.BARRIER, "&4刪除郵件", "&7點擊將永久刪除此信件與剩餘附件");
+                    ItemStack deleteBtn = createItem(Material.BARRIER, Msg.t("text.mail.open-mail-read.m8"), Msg.t("text.mail.open-mail-read.m9"));
                     inv.setItem(4, deleteBtn);
                     
-                    ItemStack claimBtn = createItem(Material.CHEST, "&a領取所有附件", "&7點擊自動領取該信件中所有附件");
+                    ItemStack claimBtn = createItem(Material.CHEST, Msg.t("text.mail.open-mail-read.m10"), Msg.t("text.mail.open-mail-read.m11"));
                     inv.setItem(6, claimBtn);
                     
-                    inv.setItem(8, createItem(Material.ARROW, "&7返回收件箱"));
+                    inv.setItem(8, createItem(Material.ARROW, Msg.t("text.mail.open-mail-read.m12")));
                     
                     // Attachment slots (9-35)
                     List<ItemStack> attachments = mail.attachments();
@@ -316,17 +316,17 @@ public class MailGUI implements Listener {
     }
 
     public void openDeleteConfirmGUI(Player player, int id) {
-        Inventory inv = CmailHolder.createInventory(27, color("&4確認刪除郵件 #" + id));
+        Inventory inv = CmailHolder.createInventory(27, color(Msg.t("text.mail.open-delete-confirm-gui.m1", "id", id)), "delete-confirm", id);
         ItemStack bg = createItem(Material.BLACK_STAINED_GLASS_PANE, " ");
         for (int i = 0; i < 27; i++) {
             inv.setItem(i, bg);
         }
         
-        ItemStack confirmBtn = createItem(Material.RED_STAINED_GLASS_PANE, "&4[確認刪除]", 
-                "&7警告：此郵件中仍有附件未領取！", 
-                "&7點擊後該郵件與附件將永久刪除，無法復原！");
-        ItemStack cancelBtn = createItem(Material.GREEN_STAINED_GLASS_PANE, "&a[取消返回]", 
-                "&7點擊取消刪除，返回郵件內容頁面。");
+        ItemStack confirmBtn = createItem(Material.RED_STAINED_GLASS_PANE, Msg.t("text.mail.open-delete-confirm-gui.m2"), 
+                Msg.t("text.mail.open-delete-confirm-gui.m3"), 
+                Msg.t("text.mail.open-delete-confirm-gui.m4"));
+        ItemStack cancelBtn = createItem(Material.GREEN_STAINED_GLASS_PANE, Msg.t("text.mail.open-delete-confirm-gui.m5"), 
+                Msg.t("text.mail.open-delete-confirm-gui.m6"));
                 
         inv.setItem(11, confirmBtn);
         inv.setItem(15, cancelBtn);
@@ -337,17 +337,17 @@ public class MailGUI implements Listener {
     }
 
         public void openAdminDeleteConfirmGUI(Player player, int id) {
-        Inventory inv = CmailHolder.createInventory(27, color("&4管理員確認刪除郵件 #" + id));
+        Inventory inv = CmailHolder.createInventory(27, color(Msg.t("text.mail.open-admin-delete-confirm-gui.m1", "id", id)), "admin-delete-confirm", id);
         ItemStack bg = createItem(Material.BLACK_STAINED_GLASS_PANE, " ");
         for (int i = 0; i < 27; i++) {
             inv.setItem(i, bg);
         }
         
-        ItemStack confirmBtn = createItem(Material.RED_STAINED_GLASS_PANE, "&4[確認刪除]", 
-                "&7此操作將會永久刪除此信件（包含其原始附件）！", 
-                "&7刪除後無法復原！");
-        ItemStack cancelBtn = createItem(Material.GREEN_STAINED_GLASS_PANE, "&a[取消返回]", 
-                "&7點擊取消刪除，返回管理員預覽頁面。");
+        ItemStack confirmBtn = createItem(Material.RED_STAINED_GLASS_PANE, Msg.t("text.mail.open-admin-delete-confirm-gui.m2"), 
+                Msg.t("text.mail.open-admin-delete-confirm-gui.m3"), 
+                Msg.t("text.mail.open-admin-delete-confirm-gui.m4"));
+        ItemStack cancelBtn = createItem(Material.GREEN_STAINED_GLASS_PANE, Msg.t("text.mail.open-admin-delete-confirm-gui.m5"), 
+                Msg.t("text.mail.open-admin-delete-confirm-gui.m6"));
                 
         inv.setItem(11, confirmBtn);
         inv.setItem(15, cancelBtn);
@@ -362,9 +362,10 @@ public class MailGUI implements Listener {
         if (!(event.getView().getTopInventory().getHolder(false) instanceof CmailHolder)) return;
         if (!(event.getWhoClicked() instanceof Player player)) return;
         if (event.getView().title() == null) return;
-        String title = LegacyComponentSerializer.legacySection().serialize(event.getView().title());
+        CmailHolder holder = (CmailHolder) event.getView().getTopInventory().getHolder(false);
+        String type = holder.type();
 
-        if (title.contains("打包禮包: ")) {
+        if ("pack".equals(type)) {
             int slot = event.getRawSlot();
             if (slot >= 27 && slot <= 34) {
                 event.setCancelled(true);
@@ -375,7 +376,7 @@ public class MailGUI implements Listener {
             return;
         }
 
-        if (title.contains("確認支付手續費？")) {
+        if ("fee-confirm".equals(type)) {
             event.setCancelled(true);
             int slot = event.getRawSlot();
             if (slot == 11) {
@@ -404,21 +405,21 @@ public class MailGUI implements Listener {
                 if (pending != null) {
                     returnPendingMailAttachments(player, pending.attachments());
                 }
-                player.sendMessage(color("&c[Cmail] 郵件發送已取消，附件已退回背包。"));
+                player.sendMessage(color(Msg.t("text.mail.on-click.m1")));
                 playSound(player, "sounds.error", "BLOCK_NOTE_BLOCK_BASS");
                 player.closeInventory();
             }
             return;
         }
 
-        if (title.contains("確認刪除郵件 #") && !title.contains("管理員")) {
+        if ("delete-confirm".equals(type)) {
             event.setCancelled(true);
-            int id = Integer.parseInt(title.substring(title.lastIndexOf("#") + 1));
+            int id = holder.id();
             int slot = event.getRawSlot();
             if (slot == 11) {
                 plugin.getDb().deleteMail(id).thenRun(() -> {
                     Bukkit.getScheduler().runTask(plugin, () -> {
-                        player.sendMessage(color("&a[Cmail] 郵件已成功刪除！"));
+                        player.sendMessage(color(Msg.t("text.mail.on-click.m2")));
                         openInbox(player, 0);
                     });
                 });
@@ -428,14 +429,14 @@ public class MailGUI implements Listener {
             return;
         }
 
-        if (title.contains("管理員確認刪除郵件 #")) {
+        if ("admin-delete-confirm".equals(type)) {
             event.setCancelled(true);
-            int id = Integer.parseInt(title.substring(title.lastIndexOf("#") + 1));
+            int id = holder.id();
             int slot = event.getRawSlot();
             if (slot == 11) {
                 plugin.getDb().deleteMail(id).thenRun(() -> {
                     Bukkit.getScheduler().runTask(plugin, () -> {
-                        player.sendMessage(color("&a[Cmail] 郵件已成功刪除！"));
+                        player.sendMessage(color(Msg.t("text.mail.on-click.m3")));
                         openAdminMainMenu(player, adminPages.getOrDefault(player.getUniqueId(), 0));
                     });
                 });
@@ -445,27 +446,15 @@ public class MailGUI implements Listener {
             return;
         }
 
-        if (title.contains("收件箱")) {
+        if ("inbox".equals(type)) {
             event.setCancelled(true);
             int slot = event.getRawSlot();
             if (slot >= 0 && slot < 45) {
                 ItemStack clickedItem = event.getCurrentItem();
                 if (clickedItem == null || clickedItem.getItemMeta() == null) return;
 
-                List<Component> lore = clickedItem.getItemMeta().lore();
-                if (lore == null || lore.isEmpty()) return;
-
-                // Parse ID from the lore's ID field
-                for (Component comp : lore) {
-                    String line = LegacyComponentSerializer.legacySection().serialize(comp);
-                    if (line.contains("ID:")) {
-                        try {
-                            int id = Integer.parseInt(line.substring(line.lastIndexOf(" ") + 1));
-                            openMailRead(player, id);
-                            return;
-                        } catch (Exception ignored) {}
-                    }
-                }
+                int clickedId = mailIdOf(clickedItem);
+                if (clickedId >= 0) openMailRead(player, clickedId);
             } else if (slot == 45) {
                 int page = inboxPages.getOrDefault(player.getUniqueId(), 0);
                 if (page > 0) openInbox(player, page - 1);
@@ -488,12 +477,12 @@ public class MailGUI implements Listener {
                     Bukkit.getScheduler().runTask(plugin, () -> {
                         if (!player.isOnline()) return;
                         if (needed == 0) {
-                            player.sendMessage(color("&c目前沒有任何郵件附件可以領取！"));
+                            player.sendMessage(color(Msg.t("text.mail.on-click.m4")));
                             playSound(player, "sounds.error", "BLOCK_NOTE_BLOCK_BASS");
                             return;
                         }
                         if (emptySlots(player) < needed) {
-                            player.sendMessage(color("&c你的背包空間不足！一鍵領取需要 " + needed + " 格空間。"));
+                            player.sendMessage(color(Msg.t("text.mail.on-click.m5", "needed", needed)));
                             playSound(player, "sounds.error", "BLOCK_NOTE_BLOCK_BASS");
                             return;
                         }
@@ -501,8 +490,8 @@ public class MailGUI implements Listener {
                     });
                 });
             }
-        } else if (title.contains("讀取郵件 #")) {
-            int id = Integer.parseInt(title.substring(title.lastIndexOf("#") + 1));
+        } else if ("read".equals(type)) {
+            int id = holder.id();
             int slot = event.getRawSlot();
             if (slot >= 0 && slot < 54) {
                 if (slot >= 9 && slot <= 35) {
@@ -514,7 +503,7 @@ public class MailGUI implements Listener {
                             if (stack == null || stack.getType() == Material.AIR) emptySlots++;
                         }
                         if (emptySlots < 1) {
-                            player.sendMessage(color("&c你的背包空間不足！"));
+                            player.sendMessage(color(Msg.t("text.mail.on-click.m6")));
                             playSound(player, "sounds.error", "BLOCK_NOTE_BLOCK_BASS");
                             return;
                         }
@@ -535,7 +524,7 @@ public class MailGUI implements Listener {
                             }
                         }
                         if (toClaim.isEmpty()) {
-                            player.sendMessage(color("&c這封信件沒有附件可以領取！"));
+                            player.sendMessage(color(Msg.t("text.mail.on-click.m7")));
                             playSound(player, "sounds.error", "BLOCK_NOTE_BLOCK_BASS");
                             return;
                         }
@@ -544,7 +533,7 @@ public class MailGUI implements Listener {
                             if (stack == null || stack.getType() == Material.AIR) emptySlots++;
                         }
                         if (emptySlots < toClaim.size()) {
-                            player.sendMessage(color("&c你的背包空間不足！需要 " + toClaim.size() + " 格。"));
+                            player.sendMessage(color(Msg.t("text.mail.on-click.m8", "to-claim", toClaim.size())));
                             playSound(player, "sounds.error", "BLOCK_NOTE_BLOCK_BASS");
                             return;
                         }
@@ -566,7 +555,7 @@ public class MailGUI implements Listener {
                         } else {
                             plugin.getDb().deleteMail(id).thenRun(() -> {
                                 Bukkit.getScheduler().runTask(plugin, () -> {
-                                    player.sendMessage(color("&a[Cmail] 郵件已成功刪除！"));
+                                    player.sendMessage(color(Msg.t("text.mail.on-click.m9")));
                                     playSound(player, "sounds.success", "BLOCK_NOTE_BLOCK_PLING");
                                     openInbox(player, 0);
                                 });
@@ -578,13 +567,13 @@ public class MailGUI implements Listener {
                                 long origCount = mail.originalAttachments().stream().filter(item -> item != null && item.getType() != Material.AIR).count();
                                 long currCount = mail.attachments().stream().filter(item -> item != null && item.getType() != Material.AIR).count();
                                 if (currCount < origCount) {
-                                    player.sendMessage(color("&c[Cmail] 您已領取部分或全部附件，無法退回此郵件！"));
+                                    player.sendMessage(color(Msg.t("text.mail.on-click.m10")));
                                     playSound(player, "sounds.error", "BLOCK_NOTE_BLOCK_BASS");
                                     return;
                                 }
                                 plugin.getDb().returnMail(id).thenRun(() -> {
                                     Bukkit.getScheduler().runTask(plugin, () -> {
-                                         player.sendMessage(color("&a[Cmail] 郵件已成功退回給原寄件者！"));
+                                         player.sendMessage(color(Msg.t("text.mail.on-click.m11")));
                                          playSuccessSound(player);
                                          openInbox(player, 0);
                                      });
@@ -598,7 +587,7 @@ public class MailGUI implements Listener {
                     event.setCancelled(true);
                 }
             }
-        } else if (title.contains("放入附件")) {
+        } else if ("send".equals(type)) {
             int slot = event.getRawSlot();
             if (slot >= 27 && slot <= 35) {
                 event.setCancelled(true);
@@ -659,10 +648,10 @@ public class MailGUI implements Listener {
                     player.closeInventory();
                 }
             }
-        } else if (title.contains("郵件管理")) {
+        } else if ("main".equals(type)) {
             event.setCancelled(true);
             if (event.getRawSlot() == 11) openInbox(player);
-        } else if (title.contains("管理員 - 所有郵件")) {
+        } else if ("admin-list".equals(type)) {
             event.setCancelled(true);
             int slot = event.getRawSlot();
             if (slot >= 0 && slot < 45) {
@@ -672,16 +661,8 @@ public class MailGUI implements Listener {
                     return;
                 }
                 ItemStack clickedItem = event.getCurrentItem();
-                if (clickedItem != null && clickedItem.getType() == Material.WRITTEN_BOOK) {
-                    ItemMeta meta = clickedItem.getItemMeta();
-                    if (meta != null && meta.displayName() != null) {
-                        String name = LegacyComponentSerializer.legacySection().serialize(meta.displayName());
-                        try {
-                            int id = Integer.parseInt(name.substring(name.lastIndexOf(" ") + 1));
-                            openMailPreview(player, id);
-                        } catch (Exception ignored) {}
-                    }
-                }
+                int clickedId = mailIdOf(clickedItem);
+                if (clickedId >= 0) openMailPreview(player, clickedId);
             } else if (slot == 45) {
                 int page = adminPages.getOrDefault(player.getUniqueId(), 0);
                 if (page > 0) openAdminMainMenu(player, page - 1);
@@ -689,8 +670,8 @@ public class MailGUI implements Listener {
                 int page = adminPages.getOrDefault(player.getUniqueId(), 0);
                 openAdminMainMenu(player, page + 1);
             }
-        } else if (title.contains("管理員 - 預覽郵件 #")) {
-            int id = Integer.parseInt(title.substring(title.lastIndexOf("#") + 1));
+        } else if ("admin-preview".equals(type)) {
+            int id = holder.id();
             int slot = event.getRawSlot();
             boolean isUnlocked = adminSafetyLock.getOrDefault(player.getUniqueId(), false);
 
@@ -707,16 +688,16 @@ public class MailGUI implements Listener {
                         openMailPreview(player, id);
                     } else if (slot == 2) {
                         if (!isUnlocked) {
-                            player.sendMessage(color("&c[安全警告] 安全鎖未解開，無法修改！"));
+                            player.sendMessage(color(Msg.t("text.mail.on-click.m12")));
                             playSound(player, "sounds.error", "BLOCK_NOTE_BLOCK_BASS");
                             return;
                         }
                         chatEditMail.put(player.getUniqueId(), id);
                         player.closeInventory();
-                        player.sendMessage(color("&e[Cmail] 請在聊天欄輸入新的信件內容（輸入 &ccancel &e以取消修改）："));
+                        player.sendMessage(color(Msg.t("text.mail.on-click.m13")));
                     } else if (slot == 4) {
                         if (!isUnlocked) {
-                            player.sendMessage(color("&c[安全警告] 安全鎖未解開，無法修改！"));
+                            player.sendMessage(color(Msg.t("text.mail.on-click.m14")));
                             playSound(player, "sounds.error", "BLOCK_NOTE_BLOCK_BASS");
                             return;
                         }
@@ -731,7 +712,7 @@ public class MailGUI implements Listener {
                             mails.stream().filter(m -> m.id() == id).findFirst().ifPresent(m -> {
                                 plugin.getDb().updateMail(id, m.message(), newAttachments).thenRun(() -> {
                                      Bukkit.getScheduler().runTask(plugin, () -> {
-                                          player.sendMessage(color("&a[Cmail] 郵件附件已手動儲存！"));
+                                          player.sendMessage(color(Msg.t("text.mail.on-click.m15")));
                                           playSound(player, "sounds.success", "BLOCK_NOTE_BLOCK_PLING");
                                           openMailPreview(player, id);
                                       });
@@ -789,7 +770,7 @@ public class MailGUI implements Listener {
                 Player p = Bukkit.getPlayer(uuid);
                 if (items == null || items.isEmpty()) {
                     if (p != null) {
-                        p.sendMessage(color("&c沒有可以領取的附件（可能已經領過了）。"));
+                        p.sendMessage(color(Msg.t("text.mail.claim.m1")));
                         playSound(p, "sounds.error", "BLOCK_NOTE_BLOCK_BASS");
                         reopen.run();
                     }
@@ -797,7 +778,7 @@ public class MailGUI implements Listener {
                 }
                 if (p == null) {
                     // 玩家剛好離線：物品已從郵件取出，放回一封寄給自己的郵件，不會消失
-                    plugin.getDb().saveMail(uuid, uuid, "[Cmail] 領取時離線，附件已退回", items);
+                    plugin.getDb().saveMail(uuid, uuid, Msg.t("text.mail.claim.m2"), items);
                     return;
                 }
                 for (ItemStack item : items) {
@@ -842,9 +823,9 @@ public class MailGUI implements Listener {
             packConfig.set("items", items);
             try {
                 packConfig.save(packFile);
-                player.sendMessage(color("&a[Cmail] 禮包範本 &e" + packName + " &a打包並存檔成功！"));
+                player.sendMessage(color(Msg.t("text.mail.on-close.m1", "pack-name", packName)));
             } catch (Exception e) {
-                player.sendMessage(color("&c[Cmail] 儲存禮包範本時發生錯誤: " + e.getMessage()));
+                player.sendMessage(color(Msg.t("text.mail.on-close.m2", "message", e.getMessage())));
                 plugin.getLogger().log(java.util.logging.Level.SEVERE, "Failed to save pack " + packName, e);
                 for (ItemStack item : items) {
                     if (item != null) {
@@ -859,8 +840,9 @@ public class MailGUI implements Listener {
         }
 
         if (event.getView().title() != null) {
-            String title = LegacyComponentSerializer.legacySection().serialize(event.getView().title());
-            if (title.contains("放入附件")) {
+            CmailHolder holder = (CmailHolder) event.getView().getTopInventory().getHolder(false);
+        String type = holder.type();
+            if ("send".equals(type)) {
                 for (int i = 0; i < 27; i++) {
                     ItemStack item = event.getInventory().getItem(i);
                     if (item != null && item.getType() != Material.AIR) {
@@ -870,9 +852,9 @@ public class MailGUI implements Listener {
                         }
                     }
                 }
-            } else if (title.contains("預覽郵件 #")) {
+            } else if ("admin-preview".equals(type)) {
                 try {
-                    int mailId = Integer.parseInt(title.substring(title.lastIndexOf("#") + 1));
+                    int mailId = holder.id();
                     Boolean isUnlocked = adminSafetyLock.remove(player.getUniqueId());
                     if (isUnlocked != null && isUnlocked) {
                         List<ItemStack> newAttachments = new ArrayList<>();
@@ -889,10 +871,10 @@ public class MailGUI implements Listener {
                                 plugin.getDb().updateMail(mailId, m.message(), newAttachments);
                             });
                         });
-                        player.sendMessage(color("&a[Cmail] 已自動保存管理員附件修改。"));
+                        player.sendMessage(color(Msg.t("text.mail.on-close.m3")));
                     }
                 } catch (Exception ignored) {}
-            } else if (title.contains("讀取郵件 #")) {
+            } else if ("read".equals(type)) {
                 boolean hasLeftOver = false;
                 for (int i = 9; i <= 35; i++) {
                     ItemStack item = event.getInventory().getItem(i);
@@ -902,14 +884,14 @@ public class MailGUI implements Listener {
                     }
                 }
                 if (hasLeftOver) {
-                    player.sendMessage(color("&e[Cmail] &c提醒：該郵件中還有附件未領取！"));
+                    player.sendMessage(color(Msg.t("text.mail.on-close.m4")));
                     playSound(player, "sounds.error", "BLOCK_NOTE_BLOCK_BASS");
                 }
-            } else if (title.contains("確認支付手續費？")) {
+            } else if ("fee-confirm".equals(type)) {
                 PendingMail pending = pendingMails.remove(player.getUniqueId());
                 if (pending != null) {
                     returnPendingMailAttachments(player, pending.attachments());
-                    player.sendMessage(color("&c[Cmail] 郵件發送已取消，附件已退回背包。"));
+                    player.sendMessage(color(Msg.t("text.mail.on-close.m5")));
                     playSound(player, "sounds.error", "BLOCK_NOTE_BLOCK_BASS");
                 }
             }
@@ -921,15 +903,16 @@ public class MailGUI implements Listener {
     public void onDrag(org.bukkit.event.inventory.InventoryDragEvent event) {
         if (!(event.getView().getTopInventory().getHolder(false) instanceof CmailHolder)) return;
         if (event.getView().title() == null) return;
-        String title = LegacyComponentSerializer.legacySection().serialize(event.getView().title());
+        CmailHolder holder = (CmailHolder) event.getView().getTopInventory().getHolder(false);
+        String type = holder.type();
 
-        if (title.contains("收件箱") || title.contains("郵件管理") || title.contains("管理員 - 所有郵件") || title.contains("讀取郵件 #") || title.contains("確認刪除郵件 #") || title.contains("原始附件預覽 #") || title.contains("確認支付手續費？")) {
+        if ("inbox".equals(type) || "main".equals(type) || "admin-list".equals(type) || "read".equals(type) || "delete-confirm".equals(type) || "admin-delete-confirm".equals(type) || "original-preview".equals(type) || "fee-confirm".equals(type)) {
             event.setCancelled(true);
-        } else if (title.contains("放入附件") || title.contains("管理員 - 預覽郵件 #")) {
-            int minAllowed = title.contains("放入附件") ? 0 : 9;
-            int maxAllowed = title.contains("放入附件") ? 26 : 35;
+        } else if ("send".equals(type) || "admin-preview".equals(type)) {
+            int minAllowed = "send".equals(type) ? 0 : 9;
+            int maxAllowed = "send".equals(type) ? 26 : 35;
             
-            if (title.contains("管理員 - 預覽郵件 #")) {
+            if ("admin-preview".equals(type)) {
                 Player player = (Player) event.getWhoClicked();
                 boolean isUnlocked = adminSafetyLock.getOrDefault(player.getUniqueId(), false);
                 if (!isUnlocked) {
@@ -958,7 +941,7 @@ public class MailGUI implements Listener {
             String message = event.getMessage().trim();
 
             if (message.equalsIgnoreCase("cancel")) {
-                player.sendMessage(color("&c[Cmail] 已取消修改信件內容。"));
+                player.sendMessage(color(Msg.t("text.mail.on-chat.m1")));
                 Bukkit.getScheduler().runTask(plugin, () -> openMailPreview(player, mailId));
                 return;
             }
@@ -967,7 +950,7 @@ public class MailGUI implements Listener {
                 mails.stream().filter(m -> m.id() == mailId).findFirst().ifPresent(m -> {
                     plugin.getDb().updateMail(mailId, message, m.attachments()).thenRun(() -> {
                         Bukkit.getScheduler().runTask(plugin, () -> {
-                            player.sendMessage(color("&a[Cmail] 信件內容已修改成功！"));
+                            player.sendMessage(color(Msg.t("text.mail.on-chat.m2")));
                             openMailPreview(player, mailId);
                         });
                     });
@@ -997,7 +980,7 @@ public class MailGUI implements Listener {
                 g.add(m);
             }
             Bukkit.getScheduler().runTask(plugin, () -> {
-                Inventory inv = CmailHolder.createInventory(54, color("&9管理員 - 所有郵件"));
+                Inventory inv = CmailHolder.createInventory(54, color(Msg.t("text.mail.open-admin-main-menu.m1")), "admin-list", -1);
 
                 int start = page * 45;
                 int end = Math.min(start + 45, entries.size());
@@ -1014,29 +997,29 @@ public class MailGUI implements Listener {
                                 .anyMatch(item -> item != null && item.getType() != Material.AIR)).count();
                         long returned = group.stream().filter(MailData::returned).count();
                         slotBatch[i - start] = mail.batchId();
-                        inv.setItem(i - start, createItem(Material.CHEST, "&6群發郵件 &f(" + group.size() + " 封)",
-                                "&7發送者: &e" + getSenderDisplayName(mail.sender()),
-                                "&7內容: &f" + mail.message(),
-                                "&7還有附件未領: &e" + unclaimed + " &7封",
-                                "&7已退回: &c" + returned + " &7封",
-                                "&7時間: &7" + sdf.format(new Date(mail.timestamp())),
+                        inv.setItem(i - start, createItem(Material.CHEST, Msg.t("text.mail.open-admin-main-menu.m2", "group", group.size()),
+                                Msg.t("text.mail.open-admin-main-menu.m3", "sender", getSenderDisplayName(mail.sender())),
+                                Msg.t("text.mail.open-admin-main-menu.m4", "message", mail.message()),
+                                Msg.t("text.mail.open-admin-main-menu.m5", "unclaimed", unclaimed),
+                                Msg.t("text.mail.open-admin-main-menu.m6", "returned", returned),
+                                Msg.t("text.mail.open-admin-main-menu.m7", "timestamp", sdf.format(new Date(mail.timestamp()))),
                                 "",
-                                "&e點擊開啟群組（批量修改、刪除）"));
+                                Msg.t("text.mail.open-admin-main-menu.m8")));
                         continue;
                     }
                     String senderName = getSenderDisplayName(mail.sender());
                     String receiverName = getReceiverDisplayName(mail.receiver());
 
-                    ItemStack mailItem = createItem(Material.WRITTEN_BOOK, "&f郵件 ID: " + mail.id(),
-                            "&7發送者: &e" + senderName,
-                            "&7接收者: &e" + receiverName,
-                            "&7內容: &f" + mail.message(),
-                            "&7附件數量: &b" + mail.attachments().stream().filter(item -> item != null && item.getType() != Material.AIR).count(),
-                            "&7狀態: " + (mail.returned() ? "&c已退回" : mail.isRead() ? "&8已讀" : "&a未讀"),
-                            "&7時間: &7" + sdf.format(new Date(mail.timestamp())),
+                    ItemStack mailItem = createItem(Material.WRITTEN_BOOK, Msg.t("text.mail.open-admin-main-menu.m9", "id", mail.id()),
+                            Msg.t("text.mail.open-admin-main-menu.m10", "sender-name", senderName),
+                            Msg.t("text.mail.open-admin-main-menu.m11", "receiver-name", receiverName),
+                            Msg.t("text.mail.open-admin-main-menu.m12", "message", mail.message()),
+                            Msg.t("text.mail.open-admin-main-menu.m13", "count", mail.attachments().stream().filter(item -> item != null && item.getType() != Material.AIR).count()),
+                            Msg.t("text.mail.open-admin-main-menu.m14", "read", Msg.t(mail.returned() ? "text.status.returned" : mail.isRead() ? "text.status.read" : "text.status.unread")),
+                            Msg.t("text.mail.open-admin-main-menu.m15", "timestamp", sdf.format(new Date(mail.timestamp()))),
                             "",
-                            "&e點擊進入預覽與編輯");
-                    inv.setItem(i - start, mailItem);
+                            Msg.t("text.mail.open-admin-main-menu.m16"));
+                    inv.setItem(i - start, withMailId(mailItem, mail.id()));
                 }
                 adminBatchSlots.put(player.getUniqueId(), slotBatch);
 
@@ -1046,11 +1029,11 @@ public class MailGUI implements Listener {
                 }
 
                 if (page > 0) {
-                    inv.setItem(45, createItem(Material.ARROW, "&e上一頁"));
+                    inv.setItem(45, createItem(Material.ARROW, Msg.t("text.mail.open-admin-main-menu.m17")));
                 }
-                inv.setItem(49, createItem(Material.PAPER, "&b第 " + (page + 1) + " 頁"));
+                inv.setItem(49, createItem(Material.PAPER, Msg.t("text.mail.open-admin-main-menu.m18", "page", (page + 1))));
                 if (end < entries.size()) {
-                    inv.setItem(53, createItem(Material.ARROW, "&e下一頁"));
+                    inv.setItem(53, createItem(Material.ARROW, Msg.t("text.mail.open-admin-main-menu.m19")));
                 }
 
                 player.openInventory(inv);
@@ -1063,7 +1046,7 @@ public class MailGUI implements Listener {
         plugin.getDb().getAllMails().thenAccept(mails -> {
             mails.stream().filter(m -> m.id() == id).findFirst().ifPresent(mail -> {
                 Bukkit.getScheduler().runTask(plugin, () -> {
-                    Inventory inv = CmailHolder.createInventory(54, color("&9管理員 - 預覽郵件 #" + id));
+                    Inventory inv = CmailHolder.createInventory(54, color(Msg.t("text.mail.open-mail-preview.m1", "id", id)), "admin-preview", id);
                     
                     ItemStack bg = createItem(Material.BLACK_STAINED_GLASS_PANE, " ");
                     for (int i = 0; i < 9; i++) {
@@ -1073,38 +1056,38 @@ public class MailGUI implements Listener {
                     String senderName = getSenderDisplayName(mail.sender());
                     String receiverName = getReceiverDisplayName(mail.receiver());
                     
-                    ItemStack info = createItem(Material.BOOK, "&f信件詳細資訊",
-                            "&7發送者: &e" + senderName,
-                            "&7接收者: &e" + receiverName,
-                            "&7狀態: " + (mail.isRead() ? "&8已讀" : "&a未讀"));
+                    ItemStack info = createItem(Material.BOOK, Msg.t("text.mail.open-mail-preview.m2"),
+                            Msg.t("text.mail.open-mail-preview.m3", "sender-name", senderName),
+                            Msg.t("text.mail.open-mail-preview.m4", "receiver-name", receiverName),
+                            Msg.t("text.mail.open-mail-preview.m5", "read", Msg.t(mail.isRead() ? "text.status.read" : "text.status.unread")));
                     inv.setItem(0, info);
                     
                     boolean isUnlocked = adminSafetyLock.getOrDefault(player.getUniqueId(), false);
                     
-                    ItemStack editMsg = createItem(Material.WRITABLE_BOOK, "&b修改信件內容",
-                            "&7目前內容: &f" + mail.message(),
+                    ItemStack editMsg = createItem(Material.WRITABLE_BOOK, Msg.t("text.mail.open-mail-preview.m6"),
+                            Msg.t("text.mail.open-mail-preview.m7", "message", mail.message()),
                             "",
-                            "&7點擊後在聊天欄輸入新內容",
-                            "&e編輯狀態: " + (isUnlocked ? "&a可編輯" : "&c安全鎖鎖定中"));
+                            Msg.t("text.mail.open-mail-preview.m8"),
+                            Msg.t("text.mail.open-mail-preview.m9", "unlocked", Msg.t(isUnlocked ? "text.status.unlocked" : "text.status.locked")));
                     inv.setItem(2, editMsg);
                     
-                    ItemStack saveBtn = createItem(Material.EMERALD, "&a儲存附件修改",
-                            "&7手動保存附件的變更",
+                    ItemStack saveBtn = createItem(Material.EMERALD, Msg.t("text.mail.open-mail-preview.m10"),
+                            Msg.t("text.mail.open-mail-preview.m11"),
                             "",
-                            "&e編輯狀態: " + (isUnlocked ? "&a可編輯" : "&c安全鎖鎖定中"));
+                            Msg.t("text.mail.open-mail-preview.m12", "unlocked", Msg.t(isUnlocked ? "text.status.unlocked" : "text.status.locked")));
                     inv.setItem(4, saveBtn);
 
-                    ItemStack deleteBtn = createItem(Material.BARRIER, "&4刪除此郵件", 
-                            "&7將此郵件從伺服器永久刪除", 
-                            "&7此操作將會彈出確認視窗。");
+                    ItemStack deleteBtn = createItem(Material.BARRIER, Msg.t("text.mail.open-mail-preview.m13"), 
+                            Msg.t("text.mail.open-mail-preview.m14"), 
+                            Msg.t("text.mail.open-mail-preview.m15"));
                     inv.setItem(5, deleteBtn);
                     
-                    ItemStack origBtn = createItem(Material.BOOK, "&d[查看剛寄出的原始附件]", "&7點擊以唯讀方式查看郵件剛寄出時的原始附件排版。");
+                    ItemStack origBtn = createItem(Material.BOOK, Msg.t("text.mail.open-mail-preview.m16"), Msg.t("text.mail.open-mail-preview.m17"));
                     inv.setItem(6, origBtn);
                     
                     ItemStack lockBtn = isUnlocked ?
-                            createItem(Material.LIME_DYE, "&a安全鎖: 已解鎖", "&7點擊以鎖定修改權限") :
-                            createItem(Material.RED_DYE, "&c安全鎖: 已鎖定", "&7點擊解鎖後始可編輯文字或拖曳附件");
+                            createItem(Material.LIME_DYE, Msg.t("text.mail.open-mail-preview.m18"), Msg.t("text.mail.open-mail-preview.m19")) :
+                            createItem(Material.RED_DYE, Msg.t("text.mail.open-mail-preview.m20"), Msg.t("text.mail.open-mail-preview.m21"));
                     inv.setItem(8, lockBtn);
                     
                     List<ItemStack> attachments = mail.attachments();
@@ -1115,7 +1098,7 @@ public class MailGUI implements Listener {
                     for (int i = 36; i < 54; i++) {
                         inv.setItem(i, bg);
                     }
-                    inv.setItem(49, createItem(Material.ARROW, "&7返回所有郵件列表"));
+                    inv.setItem(49, createItem(Material.ARROW, Msg.t("text.mail.open-mail-preview.m22")));
                     
                     isRefreshing.add(player.getUniqueId());
                     player.openInventory(inv);
@@ -1126,19 +1109,19 @@ public class MailGUI implements Listener {
     }
 
     public void openSendConfirmGUI(Player player, double cost) {
-        Inventory inv = CmailHolder.createInventory(27, color("&4確認支付手續費？"));
+        Inventory inv = CmailHolder.createInventory(27, color(Msg.t("text.mail.open-send-confirm-gui.m1")), "fee-confirm", -1);
         ItemStack bg = createItem(Material.BLACK_STAINED_GLASS_PANE, " ");
         for (int i = 0; i < 27; i++) {
             inv.setItem(i, bg);
         }
         
-        ItemStack confirmBtn = createItem(Material.GREEN_STAINED_GLASS_PANE, "&a[確認支付並寄送]", 
-                "&7此封郵件發送所需的手續費為:", 
-                "&e$ " + cost + " &7元",
+        ItemStack confirmBtn = createItem(Material.GREEN_STAINED_GLASS_PANE, Msg.t("text.mail.open-send-confirm-gui.m2"), 
+                Msg.t("text.mail.open-send-confirm-gui.m3"), 
+                Msg.t("text.mail.open-send-confirm-gui.m4", "cost", cost),
                 "",
-                "&7點擊後將會扣除手續費並寄出郵件！");
-        ItemStack cancelBtn = createItem(Material.RED_STAINED_GLASS_PANE, "&c[取消寄送]", 
-                "&7點擊取消寄送郵件，將全額退回您的附件道具。");
+                Msg.t("text.mail.open-send-confirm-gui.m5"));
+        ItemStack cancelBtn = createItem(Material.RED_STAINED_GLASS_PANE, Msg.t("text.mail.open-send-confirm-gui.m6"), 
+                Msg.t("text.mail.open-send-confirm-gui.m7"));
                 
         inv.setItem(11, confirmBtn);
         inv.setItem(15, cancelBtn);
@@ -1193,15 +1176,15 @@ public class MailGUI implements Listener {
         plugin.getDb().getAllMails().thenAccept(mails -> {
             mails.stream().filter(m -> m.id() == id).findFirst().ifPresent(mail -> {
                 Bukkit.getScheduler().runTask(plugin, () -> {
-                    Inventory inv = CmailHolder.createInventory(54, color("&d原始附件預覽 #" + id));
+                    Inventory inv = CmailHolder.createInventory(54, color(Msg.t("text.mail.open-admin-original-attachments.m1", "id", id)), "original-preview", id);
                     
                     ItemStack bg = createItem(Material.BLACK_STAINED_GLASS_PANE, " ");
                     for (int i = 0; i < 9; i++) {
                         inv.setItem(i, bg);
                     }
                     
-                    inv.setItem(4, createItem(Material.BOOK, "&b[剛寄出的原始附件]", "&7此頁面顯示郵件剛寄出時的原始附件排版，", "&7內容為唯讀狀態，無法修改。"));
-                    inv.setItem(8, createItem(Material.ARROW, "&7返回郵件預覽頁面"));
+                    inv.setItem(4, createItem(Material.BOOK, Msg.t("text.mail.open-admin-original-attachments.m2"), Msg.t("text.mail.open-admin-original-attachments.m3"), Msg.t("text.mail.open-admin-original-attachments.m4")));
+                    inv.setItem(8, createItem(Material.ARROW, Msg.t("text.mail.open-admin-original-attachments.m5")));
                     
                     List<ItemStack> orig = mail.originalAttachments();
                     for (int i = 0; i < Math.min(orig.size(), 27); i++) {
@@ -1220,6 +1203,22 @@ public class MailGUI implements Listener {
         });
     }
 
+    /** 介面裡代表一封郵件的物品：郵件 ID 存在 PDC（點擊時讀它，不解析顯示文字）。 */
+    ItemStack withMailId(ItemStack item, int id) {
+        item.editMeta(meta -> meta.getPersistentDataContainer().set(mailIdKey(), org.bukkit.persistence.PersistentDataType.INTEGER, id));
+        return item;
+    }
+
+    int mailIdOf(ItemStack item) {
+        if (item == null || !item.hasItemMeta()) return -1;
+        Integer id = item.getItemMeta().getPersistentDataContainer().get(mailIdKey(), org.bukkit.persistence.PersistentDataType.INTEGER);
+        return id == null ? -1 : id;
+    }
+
+    private org.bukkit.NamespacedKey mailIdKey() {
+        return new org.bukkit.NamespacedKey(plugin, "mail_id");
+    }
+
     ItemStack createItem(Material m, String name, String... lore) {
         ItemStack s = new ItemStack(m);
         ItemMeta meta = s.getItemMeta();
@@ -1235,7 +1234,7 @@ public class MailGUI implements Listener {
         return s;
     }
 
-    Component color(String s) { return LegacyComponentSerializer.legacyAmpersand().deserialize(s); }
+    Component color(String s) { return LegacyComponentSerializer.legacySection().deserialize(Msg.colorize(s)); }
 }
 
 

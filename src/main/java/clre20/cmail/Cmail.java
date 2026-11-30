@@ -28,11 +28,14 @@ public class Cmail extends JavaPlugin implements CommandExecutor, TabCompleter, 
     private DatabaseManager db;
     private MailGUI gui;
     private final Map<UUID, Long> cooldowns = new HashMap<>();
+    private UpdateChecker updateChecker;
 
     @Override
     public void onEnable() {
         saveDefaultConfig();
+        Msg.load(this);
         updateConfig();
+        this.updateChecker = new UpdateChecker(this);
         this.db = new DatabaseManager(this);
         this.gui = new MailGUI(this);
 
@@ -47,19 +50,24 @@ public class Cmail extends JavaPlugin implements CommandExecutor, TabCompleter, 
         gui.setBatchGUI(batchGui);
         Bukkit.getPluginManager().registerEvents(batchGui, this);
 
-        if (clre20.httpHub.api.HttpHubAPI.isAvailable()) {
-            clre20.httpHub.api.HttpHubAPI.registerUpdateCheck(this, "clre20/Cmail-Minecraft-Plugin", getPluginMeta().getVersion(), "cmail.admin", null);
+        // 有 HttpHub 時由它統一檢查與提醒（先確認插件存在，避免載入不到類別）
+        if (httpHubEnabled()) {
+            clre20.httpHub.api.HttpHubAPI.registerUpdateCheck(this, UpdateChecker.REPO, getPluginMeta().getVersion(), "cmail.version", null);
+        } else if (getConfig().getBoolean("update-checker.check-on-startup", true)) {
+            updateChecker.check(r -> {
+                if (!r.success() || r.newer()) updateChecker.report(Bukkit.getConsoleSender(), r);
+            });
         }
 
         // Vault Setup
         if (getServer().getPluginManager().getPlugin("Vault") != null) {
             if (VaultHook.setup()) {
-                Bukkit.getConsoleSender().sendMessage("§e[Cmail] §a[Vault] 成功連接至經濟系統。");
+                Bukkit.getConsoleSender().sendMessage(Msg.t("text.main.on-enable.m1"));
             } else {
-                Bukkit.getConsoleSender().sendMessage("§e[Cmail] §e[Vault] 連接經濟系統失敗。");
+                Bukkit.getConsoleSender().sendMessage(Msg.t("text.main.on-enable.m2"));
             }
         } else {
-            Bukkit.getConsoleSender().sendMessage("§e[Cmail] §e[Vault] 未檢測到 Vault 插件，經濟系統功能將停用。");
+            Bukkit.getConsoleSender().sendMessage(Msg.t("text.main.on-enable.m3"));
         }
 
         // Cleanup task
@@ -70,10 +78,10 @@ public class Cmail extends JavaPlugin implements CommandExecutor, TabCompleter, 
         }
 
         // Colored console logs
-        Bukkit.getConsoleSender().sendMessage("§e[Cmail] §b==========================================");
-        Bukkit.getConsoleSender().sendMessage("§e[Cmail] §a      Cmail 郵件系統已載入啟用 §e(v" + getPluginMeta().getVersion() + ")");
-        Bukkit.getConsoleSender().sendMessage("§e[Cmail] §a      作者: Clre20 | 支援版本: 1.21.11+");
-        Bukkit.getConsoleSender().sendMessage("§e[Cmail] §b==========================================");
+        Bukkit.getConsoleSender().sendMessage(Msg.t("text.main.on-enable.m4"));
+        Bukkit.getConsoleSender().sendMessage(Msg.t("text.main.on-enable.m5", "version", getPluginMeta().getVersion()));
+        Bukkit.getConsoleSender().sendMessage(Msg.t("text.main.on-enable.m6"));
+        Bukkit.getConsoleSender().sendMessage(Msg.t("text.main.on-enable.m7"));
     }
 
     @Override
@@ -81,9 +89,9 @@ public class Cmail extends JavaPlugin implements CommandExecutor, TabCompleter, 
         if (db != null) {
             db.close();
         }
-        Bukkit.getConsoleSender().sendMessage("§e[Cmail] §c==========================================");
-        Bukkit.getConsoleSender().sendMessage("§e[Cmail] §c      Cmail 郵件系統已卸載關閉");
-        Bukkit.getConsoleSender().sendMessage("§e[Cmail] §c==========================================");
+        Bukkit.getConsoleSender().sendMessage(Msg.t("text.main.on-disable.m1"));
+        Bukkit.getConsoleSender().sendMessage(Msg.t("text.main.on-disable.m2"));
+        Bukkit.getConsoleSender().sendMessage(Msg.t("text.main.on-disable.m3"));
     }
 
     public DatabaseManager getDb() { return db; }
@@ -111,13 +119,9 @@ public class Cmail extends JavaPlugin implements CommandExecutor, TabCompleter, 
             config.setInlineComments(key, defaults.getInlineComments(key));
         }
 
-        if (migrateHelpMenu(config, defaults)) {
-            added.add("messages.help-menu (修正/新增指令說明)");
-        }
-
         if (!added.isEmpty()) {
             saveConfig();
-            Bukkit.getConsoleSender().sendMessage("§e[Cmail] §a[Config] 已自動補齊 " + added.size() + " 個缺少的設定欄位: §e" + String.join(", ", added));
+            Bukkit.getConsoleSender().sendMessage(Msg.t("text.main.update-config.m2", "added", added.size(), "keys", String.join(", ", added)));
         }
     }
 
@@ -173,13 +177,10 @@ public class Cmail extends JavaPlugin implements CommandExecutor, TabCompleter, 
 
     public String getFormattedMessage(String path) {
         // 不帶預設值，讓舊版 config.yml 缺少的訊息可自動使用插件內建的預設文字
-        String msg = getConfig().getString(path);
+        String msg = Msg.t(path);
         if (msg == null) msg = "";
-        String prefix = getConfig().getString("prefix", "");
-        msg = msg.replace("%prefix%", prefix);
-        return LegacyComponentSerializer.legacySection().serialize(
-                LegacyComponentSerializer.legacyAmpersand().deserialize(msg)
-        );
+        String prefix = Msg.t("prefix");
+        return Msg.colorize(msg.replace("%prefix%", prefix));
     }
 
     public void notifyOnlineReceivers(Iterable<UUID> receivers) {
@@ -202,7 +203,7 @@ public class Cmail extends JavaPlugin implements CommandExecutor, TabCompleter, 
             if (sender instanceof Player p && !p.isOnline()) return;
             if (error != null) {
                 Throwable cause = error.getCause() != null ? error.getCause() : error;
-                Bukkit.getConsoleSender().sendMessage("§e[Cmail] §c[DiscordLink] " + cause.getMessage());
+                Bukkit.getConsoleSender().sendMessage(Msg.t("text.main.with-linked-players.m1", "message", cause.getMessage()));
                 sender.sendMessage(getFormattedMessage("messages.link-dc-unavailable"));
                 return;
             }
@@ -236,11 +237,24 @@ public class Cmail extends JavaPlugin implements CommandExecutor, TabCompleter, 
                     player.sendMessage(getFormattedMessage("messages.no-permission"));
                     return true;
                 }
-                for (String line : getConfig().getStringList("messages.help-menu")) {
+                for (String line : Msg.lines("messages.help-menu")) {
                     sender.sendMessage(LegacyComponentSerializer.legacySection().serialize(
                             LegacyComponentSerializer.legacyAmpersand().deserialize(line)
                     ));
                 }
+                return true;
+            } else if (args[0].equalsIgnoreCase("version")) {
+                if (!sender.hasPermission("cmail.version")) {
+                    sender.sendMessage(getFormattedMessage("messages.no-permission"));
+                    return true;
+                }
+                sender.sendMessage(Msg.t("text.version.current", "version", updateChecker.currentVersion()));
+                if (!getConfig().getBoolean("update-checker.check-on-startup", true)) {
+                    sender.sendMessage(Msg.t("text.version.disabled"));
+                    return true;
+                }
+                sender.sendMessage(Msg.t("text.version.checking"));
+                updateChecker.check(r -> updateChecker.report(sender, r));
                 return true;
             } else if (args[0].equalsIgnoreCase("reload")) {
                 if (sender instanceof Player player && !player.hasPermission("cmail.admin")) {
@@ -248,9 +262,10 @@ public class Cmail extends JavaPlugin implements CommandExecutor, TabCompleter, 
                     return true;
                 }
                 reloadConfig();
+                Msg.load(this);
                 updateConfig();
                 sender.sendMessage(getFormattedMessage("messages.config-reloaded"));
-                Bukkit.getConsoleSender().sendMessage("§e[Cmail] §a[Config] 設定檔已成功重新載入！由 " + sender.getName() + " 執行。");
+                Bukkit.getConsoleSender().sendMessage(Msg.t("text.main.on-command.m1", "sender", sender.getName()));
                 return true;
             } else if (args[0].equalsIgnoreCase("consolesend")) {
                 if (sender instanceof Player player && !player.hasPermission("cmail.admin")) {
@@ -259,7 +274,7 @@ public class Cmail extends JavaPlugin implements CommandExecutor, TabCompleter, 
                 }
                 
                 if (args.length < 3) {
-                    sender.sendMessage("§e[Cmail] §c用法: /cmail consolesend <玩家1,玩家2,... 或 link_dc_player 或 online_link_dc_player> <訊息內容> [物品材質:格位:數量] ...");
+                    sender.sendMessage(Msg.t("text.main.on-command.m2"));
                     return true;
                 }
                 
@@ -302,7 +317,7 @@ public class Cmail extends JavaPlugin implements CommandExecutor, TabCompleter, 
                 String message = msgBuilder.toString().trim();
                 
                 if (message.isEmpty()) {
-                    sender.sendMessage("§e[Cmail] §c郵件訊息內容不能為空。");
+                    sender.sendMessage(Msg.t("text.main.on-command.m3"));
                     return true;
                 }
 
@@ -329,11 +344,11 @@ public class Cmail extends JavaPlugin implements CommandExecutor, TabCompleter, 
                     });
                 }
                 
-                sender.sendMessage("§e[Cmail] §a已成功發送指令郵件給指定玩家。");
+                sender.sendMessage(Msg.t("text.main.on-command.m4"));
                 return true;
             } else if (args[0].equalsIgnoreCase("savepack")) {
                 if (!(sender instanceof Player player)) {
-                    sender.sendMessage("§e[Cmail] §c此指令只能由玩家在遊戲內執行。");
+                    sender.sendMessage(Msg.t("text.main.on-command.m5"));
                     return true;
                 }
                 if (!player.hasPermission("cmail.admin")) {
@@ -341,18 +356,18 @@ public class Cmail extends JavaPlugin implements CommandExecutor, TabCompleter, 
                     return true;
                 }
                 if (args.length < 2) {
-                    player.sendMessage("§e[Cmail] §c用法: /cmail savepack <禮包名稱>");
+                    player.sendMessage(Msg.t("text.main.on-command.m6"));
                     return true;
                 }
                 String packName = args[1].trim();
                 if (packName.isEmpty()) {
-                    player.sendMessage("§e[Cmail] §c禮包名稱不能為空。");
+                    player.sendMessage(Msg.t("text.main.on-command.m7"));
                     return true;
                 }
                 
                 gui.getActivePackEditors().put(player.getUniqueId(), packName);
                 
-                org.bukkit.inventory.Inventory inv = CmailHolder.createInventory(36, LegacyComponentSerializer.legacyAmpersand().deserialize("&9打包禮包: " + packName));
+                org.bukkit.inventory.Inventory inv = CmailHolder.createInventory(36, LegacyComponentSerializer.legacyAmpersand().deserialize(Msg.t("text.main.on-command.m8", "pack-name", packName)), "pack", -1);
                 
                 ItemStack bg = new ItemStack(Material.BLACK_STAINED_GLASS_PANE);
                 org.bukkit.inventory.meta.ItemMeta bgMeta = bg.getItemMeta();
@@ -367,7 +382,7 @@ public class Cmail extends JavaPlugin implements CommandExecutor, TabCompleter, 
                 ItemStack saveBtn = new ItemStack(Material.GREEN_STAINED_GLASS_PANE);
                 org.bukkit.inventory.meta.ItemMeta btnMeta = saveBtn.getItemMeta();
                 if (btnMeta != null) {
-                    btnMeta.displayName(LegacyComponentSerializer.legacyAmpersand().deserialize("&a[儲存並關閉]"));
+                    btnMeta.displayName(LegacyComponentSerializer.legacyAmpersand().deserialize(Msg.t("text.main.on-command.m9")));
                     saveBtn.setItemMeta(btnMeta);
                 }
                 inv.setItem(35, saveBtn);
@@ -387,7 +402,7 @@ public class Cmail extends JavaPlugin implements CommandExecutor, TabCompleter, 
                 }
                 
                 player.openInventory(inv);
-                player.sendMessage("§e[Cmail] §a請放入您要打包的道具，關閉視窗後將自動存檔。");
+                player.sendMessage(Msg.t("text.main.on-command.m10"));
                 return true;
             } else if (args[0].equalsIgnoreCase("sendpack")) {
                 if (sender instanceof Player player && !player.hasPermission("cmail.admin")) {
@@ -395,7 +410,7 @@ public class Cmail extends JavaPlugin implements CommandExecutor, TabCompleter, 
                     return true;
                 }
                 if (args.length < 4) {
-                    sender.sendMessage("§e[Cmail] §c用法: /cmail sendpack <玩家1,玩家2,... 或 all 或 link_dc_player 或 online_link_dc_player> <禮包名稱> <訊息內容>");
+                    sender.sendMessage(Msg.t("text.main.on-command.m11"));
                     return true;
                 }
                 
@@ -415,13 +430,13 @@ public class Cmail extends JavaPlugin implements CommandExecutor, TabCompleter, 
                 String message = msgBuilder.toString().trim();
                 
                 if (message.isEmpty()) {
-                    sender.sendMessage("§e[Cmail] §c郵件訊息內容不能為空。");
+                    sender.sendMessage(Msg.t("text.main.on-command.m12"));
                     return true;
                 }
                 
                 java.io.File packFile = new java.io.File(getDataFolder(), "packs/" + packName + ".yml");
                 if (!packFile.exists()) {
-                    sender.sendMessage("§e[Cmail] §c找不到名為 &e" + packName + " §c的禮包。請先在遊戲內執行 /cmail savepack " + packName + " 進行設定。");
+                    sender.sendMessage(Msg.t("text.main.on-command.m13", "pack-name", packName, "pack-name", packName));
                     return true;
                 }
                 
@@ -429,7 +444,7 @@ public class Cmail extends JavaPlugin implements CommandExecutor, TabCompleter, 
                     org.bukkit.configuration.file.YamlConfiguration.loadConfiguration(packFile);
                 List<?> itemsRaw = packConfig.getList("items");
                 if (itemsRaw == null) {
-                    sender.sendMessage("§e[Cmail] §c禮包 &e" + packName + " §c的內容格式不正確或為空。");
+                    sender.sendMessage(Msg.t("text.main.on-command.m14", "pack-name", packName));
                     return true;
                 }
                 
@@ -453,7 +468,7 @@ public class Cmail extends JavaPlugin implements CommandExecutor, TabCompleter, 
                             onlinePlayer.sendMessage(notify);
                         }
                     });
-                    sender.sendMessage("§e[Cmail] §a已成功發送禮包郵件給全服所有玩家。");
+                    sender.sendMessage(Msg.t("text.main.on-command.m15"));
                     return true;
                 }
 
@@ -479,14 +494,14 @@ public class Cmail extends JavaPlugin implements CommandExecutor, TabCompleter, 
                     });
                 }
                 
-                sender.sendMessage("§e[Cmail] §a已成功發送禮包郵件給指定玩家。");
+                sender.sendMessage(Msg.t("text.main.on-command.m16"));
                 return true;
             }
         }
 
         // Other commands require sender to be a Player
         if (!(sender instanceof Player player)) {
-            sender.sendMessage("§e[Cmail] §c此指令只能由玩家在遊戲內執行。");
+            sender.sendMessage(Msg.t("text.main.on-command.m17"));
             return true;
         }
 
@@ -595,6 +610,23 @@ public class Cmail extends JavaPlugin implements CommandExecutor, TabCompleter, 
                 player.sendMessage(msg);
             }
         });
+        // 有新版本時提醒管理員（3 秒後；有 HttpHub 時由它提醒，避免重複）
+        if (player.hasPermission("cmail.version") && !httpHubEnabled()
+                && getConfig().getBoolean("update-checker.check-on-startup", true)
+                && getConfig().getBoolean("update-checker.notify-on-join", true)) {
+            UUID id = player.getUniqueId();
+            Bukkit.getScheduler().runTaskLater(this, () -> {
+                if (Bukkit.getPlayer(id) == null) return;
+                updateChecker.check(r -> {
+                    Player p = Bukkit.getPlayer(id);
+                    if (p != null && r.success() && r.newer()) updateChecker.report(p, r);
+                });
+            }, 60L);
+        }
+    }
+
+    private boolean httpHubEnabled() {
+        return Bukkit.getPluginManager().isPluginEnabled("HttpHub") && clre20.httpHub.api.HttpHubAPI.isAvailable();
     }
 
     @Override
@@ -606,6 +638,9 @@ public class Cmail extends JavaPlugin implements CommandExecutor, TabCompleter, 
                 subCommands.add("mail");
                 subCommands.add("send");
                 subCommands.add("help");
+            }
+            if (sender.hasPermission("cmail.version")) {
+                subCommands.add("version");
             }
             if (sender.hasPermission("cmail.admin")) {
                 subCommands.add("reload");
