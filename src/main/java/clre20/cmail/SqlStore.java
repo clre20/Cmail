@@ -373,6 +373,11 @@ public final class SqlStore implements AutoCloseable {
         }
     }
 
+    /** 寫入失敗後呼叫：下次取得連線時一定重新確認（斷線就重連），不等 30 秒的確認間隔。 */
+    public synchronized void markSuspect() {
+        lastValidated = 0;
+    }
+
     @Override
     public synchronized void close() {
         if (connection != null) {
