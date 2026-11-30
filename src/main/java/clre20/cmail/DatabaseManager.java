@@ -74,6 +74,21 @@ public class DatabaseManager {
         }
     }
 
+    /** 立即寫入一封信（插件停用中、不能再排程時用）。失敗時拋出例外。 */
+    public synchronized void saveMailNow(UUID sender, UUID receiver, String msg, List<ItemStack> items) throws Exception {
+        String sql = "INSERT INTO mails (sender, receiver, message, items, original_items, `timestamp`) VALUES (?,?,?,?,?,?)";
+        try (PreparedStatement ps = conn().prepareStatement(sql)) {
+            String serialized = serializeItems(items);
+            ps.setString(1, sender.toString());
+            ps.setString(2, receiver.toString());
+            ps.setString(3, msg);
+            ps.setString(4, serialized);
+            ps.setString(5, serialized);
+            ps.setLong(6, System.currentTimeMillis());
+            ps.executeUpdate();
+        }
+    }
+
     public CompletableFuture<Void> saveMail(UUID sender, UUID receiver, String msg, List<ItemStack> items) {
         return CompletableFuture.runAsync(() -> {
             synchronized (this) {

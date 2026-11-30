@@ -332,7 +332,11 @@ public class Cmail extends JavaPlugin implements CommandExecutor, TabCompleter, 
                     String targetName = name.trim();
                     if (targetName.isEmpty()) continue;
                     
-                    OfflinePlayer target = Bukkit.getOfflinePlayer(targetName);
+                    OfflinePlayer target = Bukkit.getOfflinePlayerIfCached(targetName);
+                    if (target == null) {
+                        sender.sendMessage(getFormattedMessage("messages.player-not-found").replace("%player%", targetName));
+                        continue;
+                    }
                     UUID receiverUUID = target.getUniqueId();
                     
                     db.saveMail(consoleUUID, receiverUUID, message, attachments).thenRun(() -> {
@@ -482,7 +486,11 @@ public class Cmail extends JavaPlugin implements CommandExecutor, TabCompleter, 
                     String targetName = name.trim();
                     if (targetName.isEmpty()) continue;
                     
-                    OfflinePlayer target = Bukkit.getOfflinePlayer(targetName);
+                    OfflinePlayer target = Bukkit.getOfflinePlayerIfCached(targetName);
+                    if (target == null) {
+                        sender.sendMessage(getFormattedMessage("messages.player-not-found").replace("%player%", targetName));
+                        continue;
+                    }
                     UUID receiverUUID = target.getUniqueId();
                     
                     db.saveMail(consoleUUID, receiverUUID, message, attachments).thenRun(() -> {
@@ -573,12 +581,15 @@ public class Cmail extends JavaPlugin implements CommandExecutor, TabCompleter, 
                 MailGUI.SendTarget target = onlineOnly ? MailGUI.SendTarget.ONLINE_LINK_DC : MailGUI.SendTarget.LINK_DC;
                 withLinkedPlayers(player, onlineOnly, receivers -> gui.openSendGUI(player, target, receivers, message));
             } else {
-                // 取得離線玩家資訊
-                OfflinePlayer target = Bukkit.getOfflinePlayer(targetName);
+                // 只查本地快取（沒進過伺服器的名字直接回 null，不會在主執行緒連線查詢）
+                OfflinePlayer target = Bukkit.getOfflinePlayerIfCached(targetName);
 
-                // 驗證玩家是否曾加入過伺服器
-                if (!target.hasPlayedBefore() && !target.isOnline()) {
+                // 驗證玩家是否曾加入過伺服器（找不到也算一次冷卻，避免連打）
+                if (target == null || (!target.hasPlayedBefore() && !target.isOnline())) {
                     player.sendMessage(getFormattedMessage("messages.player-not-found").replace("%player%", targetName));
+                    if (getConfig().getBoolean("cooldown.enabled", true) && !player.hasPermission("cmail.admin")) {
+                        cooldowns.put(player.getUniqueId(), System.currentTimeMillis() + getConfig().getInt("cooldown.seconds", 10) * 1000L);
+                    }
                     return true;
                 }
 
@@ -622,6 +633,16 @@ public class Cmail extends JavaPlugin implements CommandExecutor, TabCompleter, 
                     if (p != null && r.success() && r.newer()) updateChecker.report(p, r);
                 });
             }, 60L);
+        }
+    }
+
+    @EventHandler
+    public void onQuit(org.bukkit.event.player.PlayerQuitEvent event) {
+        Long until = cooldowns.get(event.getPlayer().getUniqueId());
+        if (until != null && until <= System.currentTimeMillis()) cooldowns.remove(event.getPlayer().getUniqueId());
+        if (cooldowns.size() > 256) {
+            long now = System.currentTimeMillis();
+            cooldowns.values().removeIf(t -> t <= now);
         }
     }
 

@@ -357,6 +357,30 @@ public class MailGUI implements Listener {
         playSound(player, "sounds.error", "BLOCK_NOTE_BLOCK_BASS");
     }
 
+    /** 可自由放取物品的格子（寄信附件、禮包、管理員修改附件）與玩家自己的背包。 */
+    private static boolean inItemArea(String type, InventoryClickEvent event) {
+        int slot = event.getRawSlot();
+        int top = event.getView().getTopInventory().getSize();
+        return switch (type) {
+            case "send" -> slot < 27 || slot >= top;
+            case "pack" -> slot < 27 || slot >= top;
+            case "admin-preview" -> (slot >= 9 && slot <= 35) || slot >= top;
+            default -> false;
+        };
+    }
+
+    /** 玩家離線：清掉介面相關的暫存（關閉介面的事件會先觸發，附件已退還）。 */
+    @EventHandler
+    public void onQuit(org.bukkit.event.player.PlayerQuitEvent event) {
+        UUID id = event.getPlayer().getUniqueId();
+        adminPages.remove(id);
+        adminBatchSlots.remove(id);
+        adminSafetyLock.remove(id);
+        chatEditMail.remove(id);
+        inboxPages.remove(id);
+        pendingMails.remove(id);
+    }
+
     @EventHandler
     public void onClick(InventoryClickEvent event) {
         if (!(event.getView().getTopInventory().getHolder(false) instanceof CmailHolder)) return;
@@ -364,6 +388,11 @@ public class MailGUI implements Listener {
         if (event.getView().title() == null) return;
         CmailHolder holder = (CmailHolder) event.getView().getTopInventory().getHolder(false);
         String type = holder.type();
+
+        if (event.getClick() != org.bukkit.event.inventory.ClickType.LEFT && !inItemArea(type, event)) {
+            event.setCancelled(true);
+            return;
+        }
 
         if ("pack".equals(type)) {
             int slot = event.getRawSlot();
@@ -763,6 +792,14 @@ public class MailGUI implements Listener {
         future.whenComplete((items, error) -> {
             if (!plugin.isEnabled()) {
                 claiming.remove(uuid);
+                // 停用中不能再排程：物品已從郵件取出，直接寫回成寄給自己的郵件
+                if (items != null && !items.isEmpty()) {
+                    try {
+                        plugin.getDb().saveMailNow(uuid, uuid, Msg.t("text.mail.claim.m2"), items);
+                    } catch (Exception e) {
+                        plugin.getLogger().severe(Msg.t("text.status.claim-lost", "uuid", uuid, "items", items));
+                    }
+                }
                 return;
             }
             Bukkit.getScheduler().runTask(plugin, () -> {

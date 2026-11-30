@@ -389,6 +389,8 @@ text:
     partial: " &8(已領取部分)"
     # 退回郵件時加在內容前面（會存進資料庫，不要放色碼）
     returned-prefix: "[退回] "
+    # 插件停用時領取中的附件寫不回資料庫（只出現在後台，方便手動補發）
+    claim-lost: "插件停用時無法寫回領取中的附件（玩家 {uuid}）：{items}"
   version:
     current: "%prefix%&7目前版本: &e{version}"
     checking: "%prefix%&7正在檢查更新…"
