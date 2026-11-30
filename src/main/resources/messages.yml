@@ -396,4 +396,4 @@ text:
     failed: "%prefix%&c檢查更新失敗: {error}"
     no-release: "GitHub 上還沒有發布版本"
     disabled: "%prefix%&7已在 config.yml 關閉檢查更新（update-checker.check-on-startup）。"
-  migrated: "&e[Cmail] &a已把 config.yml 裡的文字搬到 messages.yml。"
+  migrated: "已把 config.yml 裡的文字搬到 messages.yml。"
