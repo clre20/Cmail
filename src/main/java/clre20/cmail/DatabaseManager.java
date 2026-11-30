@@ -104,7 +104,7 @@ public class DatabaseManager {
                 "DELETE FROM mail_batches WHERE batch_id NOT IN (SELECT DISTINCT batch_id FROM mails WHERE batch_id IS NOT NULL)")) {
             ps.executeUpdate();
         } catch (SQLException e) {
-            plugin.getLogger().warning("mail_batches: " + e.getMessage());
+            plugin.getLogger().warning(Msg.t("text.database.orphan-cleanup-failed", "reason", e.getMessage()));
         }
     }
 
@@ -322,7 +322,7 @@ public class DatabaseManager {
                 }
             }
         } catch (Exception e) {
-            plugin.getLogger().warning("claim (ID " + id + "): " + e.getMessage());
+            plugin.getLogger().warning(Msg.t("text.database.claim-failed", "id", id, "reason", e.getMessage()));
             taken.clear();
         }
         return taken;

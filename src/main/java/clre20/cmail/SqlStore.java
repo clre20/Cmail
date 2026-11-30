@@ -116,8 +116,11 @@ public final class SqlStore implements AutoCloseable {
     private final Settings settings;
     private final Pattern tablePattern;
     private final Map<String, String> rewritten = new ConcurrentHashMap<>();
+    private static final long VALIDATE_INTERVAL_MS = 30_000L;
+
     private Connection connection;
     private Connection proxy;
+    private long lastValidated;
 
     private SqlStore(Settings settings, Collection<String> tables) {
         this.settings = settings;
@@ -271,8 +274,18 @@ public final class SqlStore implements AutoCloseable {
      * 回傳的連線會自動改寫送出的 SQL（{@link #sql}），所以舊程式碼的 SQL 不用逐條修改。
      */
     public synchronized Connection connection() throws SQLException {
-        if (connection != null && !connection.isClosed() && (!mysql() || connection.isValid(2))) {
-            return proxy;
+        if (connection != null && !connection.isClosed()) {
+            if (!mysql()) {
+                return proxy;
+            }
+            // MySQL 最多每 30 秒確認一次連線，不在每句 SQL 前都多一次網路往返
+            long now = System.currentTimeMillis();
+            if (now - lastValidated < VALIDATE_INTERVAL_MS || connection.isValid(2)) {
+                if (now - lastValidated >= VALIDATE_INTERVAL_MS) {
+                    lastValidated = now;
+                }
+                return proxy;
+            }
         }
         if (connection != null) {
             try {
@@ -282,6 +295,7 @@ public final class SqlStore implements AutoCloseable {
         }
         connection = connect();
         proxy = rewriting(connection);
+        lastValidated = System.currentTimeMillis();
         return proxy;
     }
 

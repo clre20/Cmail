@@ -331,6 +331,9 @@ text:
     db-migrate-skip: "新資料庫的 {table} 已有 {count} 筆資料，不搬移（避免重複）"
     db-migrate-failed: "搬移 {table} 失敗：{reason}"
     db-migrate-done: "已搬移 {table}：{count} 筆"
+    orphan-cleanup-failed: "清理沒有郵件的群組附件失敗：{reason}"
+    claim-failed: "領取郵件附件失敗（ID {id}）：{reason}"
+    pack-save-failed: "無法儲存禮包 {pack}"
     init:
       m1: "已連接資料庫（{key}：{describe}）"
       m2: "資料庫初始化失敗：{message}"

@@ -863,7 +863,7 @@ public class MailGUI implements Listener {
                 player.sendMessage(color(Msg.t("text.mail.on-close.m1", "pack-name", packName)));
             } catch (Exception e) {
                 player.sendMessage(color(Msg.t("text.mail.on-close.m2", "message", e.getMessage())));
-                plugin.getLogger().log(java.util.logging.Level.SEVERE, "Failed to save pack " + packName, e);
+                plugin.getLogger().log(java.util.logging.Level.SEVERE, Msg.t("text.database.pack-save-failed", "pack", packName), e);
                 for (ItemStack item : items) {
                     if (item != null) {
                         Map<Integer, ItemStack> leftOver = player.getInventory().addItem(item);
