@@ -155,9 +155,11 @@ public class DatabaseManager {
                     ps.setLong(6, System.currentTimeMillis());
                     ps.executeUpdate();
                     org.bukkit.Bukkit.getConsoleSender().sendMessage(Msg.t("text.database.save-mail.m1", "sender", sender, "receiver", receiver));
-                } catch (Exception e) { 
+                } catch (Exception e) {
                     org.bukkit.Bukkit.getConsoleSender().sendMessage(Msg.t("text.database.save-mail.m2"));
-                    e.printStackTrace(); 
+                    e.printStackTrace();
+                    // 讓呼叫端知道沒寄出（退還附件與費用）
+                    throw new java.util.concurrent.CompletionException(e);
                 }
             }
         });
@@ -435,6 +437,8 @@ public class DatabaseManager {
         } catch (Exception e) {
             org.bukkit.Bukkit.getConsoleSender().sendMessage(Msg.t("text.database.insert-batch.m2", "label", label));
             e.printStackTrace();
+            // 讓呼叫端知道沒寄出（退還附件與費用）
+            throw new java.util.concurrent.CompletionException(e);
         }
     }
 

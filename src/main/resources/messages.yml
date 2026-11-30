@@ -94,6 +94,7 @@ messages:
 # 其他介面與提示文字
 text:
   mail:
+    send-failed: "&c[Cmail] 郵件寫入失敗，附件與寄信費用已退還。"
     get-sender-display-name:
       m1: "未知玩家 ({uuid})"
     get-receiver-display-name:
@@ -140,10 +141,10 @@ text:
       m2: "&a[Cmail] 郵件已成功刪除！"
       m3: "&a[Cmail] 郵件已成功刪除！"
       m4: "&c目前沒有任何郵件附件可以領取！"
-      m5: "&c你的背包空間不足！一鍵領取需要 {needed} 格空間。"
+      m5: "&c你的背包放不下全部 {needed} 件附件，請先清出空間。"
       m6: "&c你的背包空間不足！"
       m7: "&c這封信件沒有附件可以領取！"
-      m8: "&c你的背包空間不足！需要 {to-claim} 格。"
+      m8: "&c你的背包放不下這 {to-claim} 件附件，請先清出空間。"
       m9: "&a[Cmail] 郵件已成功刪除！"
       m10: "&c[Cmail] 您已領取部分或全部附件，無法退回此郵件！"
       m11: "&a[Cmail] 郵件已成功退回給原寄件者！"
@@ -246,6 +247,7 @@ text:
       m5: "&e[Cmail] &c此指令只能由玩家在遊戲內執行。"
       m6: "&e[Cmail] &c用法: /cmail savepack <禮包名稱>"
       m7: "&e[Cmail] &c禮包名稱不能為空。"
+      pack-name-invalid: "&e[Cmail] &c禮包名稱只能用文字、數字、_、-，可用 / 分資料夾（最多 3 層），例如 vip/新手禮包。"
       m8: "&9打包禮包: {pack-name}"
       m9: "&a[儲存並關閉]"
       m10: "&e[Cmail] &a請放入您要打包的道具，關閉視窗後將自動存檔。"

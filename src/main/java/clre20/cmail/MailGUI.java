@@ -426,9 +426,16 @@ public class MailGUI implements Listener {
                     return;
                 }
                 
-                VaultHook.withdraw(player, cost);
+                if (!VaultHook.withdraw(player, cost)) {
+                    // 經濟插件拒絕扣款（例如餘額在這段時間變少了）：不寄出，退還附件
+                    player.sendMessage(plugin.getFormattedMessage("messages.insufficient-funds").replace("%cost%", String.valueOf(cost)));
+                    playSound(player, "sounds.error", "BLOCK_NOTE_BLOCK_BASS");
+                    returnPendingMailAttachments(player, pending.attachments());
+                    player.closeInventory();
+                    return;
+                }
                 player.sendMessage(plugin.getFormattedMessage("messages.mail-cost-deducted").replace("%cost%", String.valueOf(cost)));
-                sendPendingMail(player, pending);
+                sendPendingMail(player, pending, cost);
             } else if (slot == 15) {
                 PendingMail pending = pendingMails.remove(player.getUniqueId());
                 if (pending != null) {
@@ -494,15 +501,15 @@ public class MailGUI implements Listener {
                 // 一鍵領取所有附件：先在背景數附件、回主執行緒檢查空間，再由資料庫原子領取
                 if (claiming.contains(player.getUniqueId())) return;
                 plugin.getDb().getMails(player.getUniqueId(), false).thenAccept(mails -> {
-                    int count = 0;
+                    List<ItemStack> all = new ArrayList<>();
                     for (MailData mail : mails) {
                         for (ItemStack item : mail.attachments()) {
                             if (item != null && item.getType() != Material.AIR) {
-                                count++;
+                                all.add(item);
                             }
                         }
                     }
-                    int needed = count;
+                    int needed = all.size();
                     Bukkit.getScheduler().runTask(plugin, () -> {
                         if (!player.isOnline()) return;
                         if (needed == 0) {
@@ -510,7 +517,7 @@ public class MailGUI implements Listener {
                             playSound(player, "sounds.error", "BLOCK_NOTE_BLOCK_BASS");
                             return;
                         }
-                        if (emptySlots(player) < needed) {
+                        if (!fits(player, all)) {
                             player.sendMessage(color(Msg.t("text.mail.on-click.m5", "needed", needed)));
                             playSound(player, "sounds.error", "BLOCK_NOTE_BLOCK_BASS");
                             return;
@@ -527,11 +534,7 @@ public class MailGUI implements Listener {
                     event.setCancelled(true);
                     ItemStack clickedItem = event.getCurrentItem();
                     if (clickedItem != null && clickedItem.getType() != Material.AIR) {
-                        int emptySlots = 0;
-                        for (ItemStack stack : player.getInventory().getStorageContents()) {
-                            if (stack == null || stack.getType() == Material.AIR) emptySlots++;
-                        }
-                        if (emptySlots < 1) {
+                        if (!fits(player, List.of(clickedItem))) {
                             player.sendMessage(color(Msg.t("text.mail.on-click.m6")));
                             playSound(player, "sounds.error", "BLOCK_NOTE_BLOCK_BASS");
                             return;
@@ -557,11 +560,7 @@ public class MailGUI implements Listener {
                             playSound(player, "sounds.error", "BLOCK_NOTE_BLOCK_BASS");
                             return;
                         }
-                        int emptySlots = 0;
-                        for (ItemStack stack : player.getInventory().getStorageContents()) {
-                            if (stack == null || stack.getType() == Material.AIR) emptySlots++;
-                        }
-                        if (emptySlots < toClaim.size()) {
+                        if (!fits(player, toClaim)) {
                             player.sendMessage(color(Msg.t("text.mail.on-click.m8", "to-claim", toClaim.size())));
                             playSound(player, "sounds.error", "BLOCK_NOTE_BLOCK_BASS");
                             return;
@@ -671,7 +670,7 @@ public class MailGUI implements Listener {
                     for (int i = 0; i < 27; i++) {
                         event.getInventory().setItem(i, null);
                     }
-                    sendPendingMail(player, pending.withAttachments(items));
+                    sendPendingMail(player, pending.withAttachments(items), 0);
                 } else if (slot == 33) {
                     pendingMails.remove(player.getUniqueId());
                     player.closeInventory();
@@ -764,12 +763,23 @@ public class MailGUI implements Listener {
         }
     }
 
-    private static int emptySlots(Player player) {
-        int n = 0;
-        for (ItemStack stack : player.getInventory().getStorageContents()) {
-            if (stack == null || stack.getType() == Material.AIR) n++;
+    /** 這些物品放不放得進背包（在背包複本上模擬，包含疊進現有物品的空間；不動到玩家的背包）。 */
+    private static boolean fits(Player player, List<ItemStack> items) {
+        ItemStack[] contents = player.getInventory().getStorageContents();
+        Inventory copy = Bukkit.createInventory(null, ((contents.length + 8) / 9) * 9);
+        for (int i = 0; i < contents.length; i++) {
+            copy.setItem(i, contents[i] == null ? null : contents[i].clone());
         }
-        return n;
+        for (int i = contents.length; i < copy.getSize(); i++) {
+            copy.setItem(i, new ItemStack(Material.BARRIER));
+        }
+        List<ItemStack> clones = new ArrayList<>(items.size());
+        for (ItemStack it : items) {
+            if (it != null && it.getType() != Material.AIR) {
+                clones.add(it.clone());
+            }
+        }
+        return copy.addItem(clones.toArray(new ItemStack[0])).isEmpty();
     }
 
     /**
@@ -815,7 +825,11 @@ public class MailGUI implements Listener {
                 }
                 if (p == null) {
                     // 玩家剛好離線：物品已從郵件取出，放回一封寄給自己的郵件，不會消失
-                    plugin.getDb().saveMail(uuid, uuid, Msg.t("text.mail.claim.m2"), items);
+                    plugin.getDb().saveMail(uuid, uuid, Msg.t("text.mail.claim.m2"), items).exceptionally(err -> {
+                        // 連寄給自己都寫不進去：把內容記在後台，方便手動補發
+                        plugin.getLogger().warning(Msg.t("text.status.claim-lost", "uuid", uuid, "items", items.toString()));
+                        return null;
+                    });
                     return;
                 }
                 for (ItemStack item : items) {
@@ -851,15 +865,19 @@ public class MailGUI implements Listener {
                 }
             }
             
-            java.io.File packsFolder = new java.io.File(plugin.getDataFolder(), "packs");
-            if (!packsFolder.exists()) {
-                packsFolder.mkdirs();
+            java.io.File packFile = PackFiles.resolve(plugin.getDataFolder(), packName);
+            if (packFile == null) {
+                // 名稱在 /cmail savepack 已檢查過，這裡只是保險：退還物品
+                player.sendMessage(color(Msg.t("text.main.on-command.pack-name-invalid")));
+                returnPendingMailAttachments(player, items);
+                return;
             }
-            java.io.File packFile = new java.io.File(packsFolder, packName + ".yml");
+            packFile.getParentFile().mkdirs();
             org.bukkit.configuration.file.YamlConfiguration packConfig = new org.bukkit.configuration.file.YamlConfiguration();
             packConfig.set("items", items);
             try {
                 packConfig.save(packFile);
+                PackFiles.invalidate();
                 player.sendMessage(color(Msg.t("text.mail.on-close.m1", "pack-name", packName)));
             } catch (Exception e) {
                 player.sendMessage(color(Msg.t("text.mail.on-close.m2", "message", e.getMessage())));
@@ -1179,34 +1197,61 @@ public class MailGUI implements Listener {
         }
     }
 
-    private void sendPendingMail(Player player, PendingMail pending) {
+    /**
+     * 寫入資料庫；成功後才提示寄出。寫入失敗時退還附件與已扣的費用（paid），玩家離線時改寄給自己保存。
+     */
+    private void sendPendingMail(Player player, PendingMail pending, double paid) {
+        UUID senderId = player.getUniqueId();
+        java.util.concurrent.CompletableFuture<Void> save;
+        Runnable onSent;
         if (pending.target() == SendTarget.ALL) {
-            plugin.getDb().saveBroadcastMail(player.getUniqueId(), pending.message(), pending.attachments()).thenRun(() -> {
-                Bukkit.getScheduler().runTask(plugin, () -> {
-                    player.sendMessage(plugin.getFormattedMessage("messages.broadcast-sent"));
-                    playSuccessSound(player);
-                    player.closeInventory();
-                });
-            });
+            save = plugin.getDb().saveBroadcastMail(senderId, pending.message(), pending.attachments());
+            onSent = () -> sentFeedback(senderId, plugin.getFormattedMessage("messages.broadcast-sent"));
         } else if (pending.target() == SendTarget.LINK_DC || pending.target() == SendTarget.ONLINE_LINK_DC) {
             String sentKey = pending.target() == SendTarget.ONLINE_LINK_DC ? "messages.online-link-dc-sent" : "messages.link-dc-sent";
-            plugin.getDb().saveMailToMany(player.getUniqueId(), pending.receivers(), pending.message(), pending.attachments()).thenRun(() -> {
-                Bukkit.getScheduler().runTask(plugin, () -> {
-                    plugin.notifyOnlineReceivers(pending.receivers());
-                    player.sendMessage(plugin.getFormattedMessage(sentKey).replace("%n%", String.valueOf(pending.receivers().size())));
-                    playSuccessSound(player);
-                    player.closeInventory();
-                });
-            });
+            save = plugin.getDb().saveMailToMany(senderId, pending.receivers(), pending.message(), pending.attachments());
+            onSent = () -> {
+                plugin.notifyOnlineReceivers(pending.receivers());
+                sentFeedback(senderId, plugin.getFormattedMessage(sentKey).replace("%n%", String.valueOf(pending.receivers().size())));
+            };
         } else {
-            plugin.getDb().saveMail(player.getUniqueId(), pending.receivers().get(0), pending.message(), pending.attachments()).thenRun(() -> {
-                Bukkit.getScheduler().runTask(plugin, () -> {
-                    player.sendMessage(plugin.getFormattedMessage("messages.mail-sent"));
-                    playSuccessSound(player);
-                    player.closeInventory();
-                });
-            });
+            save = plugin.getDb().saveMail(senderId, pending.receivers().get(0), pending.message(), pending.attachments());
+            onSent = () -> sentFeedback(senderId, plugin.getFormattedMessage("messages.mail-sent"));
         }
+        save.whenComplete((ok, err) -> {
+            if (!plugin.isEnabled()) {
+                return;
+            }
+            Bukkit.getScheduler().runTask(plugin, () -> {
+                if (err == null) {
+                    onSent.run();
+                    return;
+                }
+                if (paid > 0) {
+                    VaultHook.deposit(Bukkit.getOfflinePlayer(senderId), paid);
+                }
+                Player p = Bukkit.getPlayer(senderId);
+                if (p != null) {
+                    returnPendingMailAttachments(p, pending.attachments());
+                    p.sendMessage(color(Msg.t("text.mail.send-failed")));
+                    playSound(p, "sounds.error", "BLOCK_NOTE_BLOCK_BASS");
+                    p.closeInventory();
+                } else {
+                    plugin.getLogger().warning(Msg.t("text.status.claim-lost", "uuid", senderId,
+                            "items", pending.attachments().toString()));
+                }
+            });
+        });
+    }
+
+    private void sentFeedback(UUID senderId, String message) {
+        Player p = Bukkit.getPlayer(senderId);
+        if (p == null) {
+            return;
+        }
+        p.sendMessage(message);
+        playSuccessSound(p);
+        p.closeInventory();
     }
 
     public void openAdminOriginalAttachments(Player player, int id) {

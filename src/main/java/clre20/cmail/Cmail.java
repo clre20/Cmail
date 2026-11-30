@@ -370,6 +370,10 @@ public class Cmail extends JavaPlugin implements CommandExecutor, TabCompleter, 
                     player.sendMessage(Msg.t("text.main.on-command.m7"));
                     return true;
                 }
+                if (PackFiles.resolve(getDataFolder(), packName) == null) {
+                    player.sendMessage(Msg.t("text.main.on-command.pack-name-invalid"));
+                    return true;
+                }
                 
                 gui.getActivePackEditors().put(player.getUniqueId(), packName);
                 
@@ -393,8 +397,8 @@ public class Cmail extends JavaPlugin implements CommandExecutor, TabCompleter, 
                 }
                 inv.setItem(35, saveBtn);
                 
-                java.io.File packFile = new java.io.File(getDataFolder(), "packs/" + packName + ".yml");
-                if (packFile.exists()) {
+                java.io.File packFile = PackFiles.resolve(getDataFolder(), packName);
+                if (packFile != null && packFile.exists()) {
                     org.bukkit.configuration.file.YamlConfiguration packConfig = 
                         org.bukkit.configuration.file.YamlConfiguration.loadConfiguration(packFile);
                     List<?> items = packConfig.getList("items");
@@ -440,8 +444,8 @@ public class Cmail extends JavaPlugin implements CommandExecutor, TabCompleter, 
                     return true;
                 }
                 
-                java.io.File packFile = new java.io.File(getDataFolder(), "packs/" + packName + ".yml");
-                if (!packFile.exists()) {
+                java.io.File packFile = PackFiles.resolve(getDataFolder(), packName);
+                if (packFile == null || !packFile.exists()) {
                     sender.sendMessage(Msg.t("text.main.on-command.m13", "pack-name", packName, "pack-name", packName));
                     return true;
                 }
@@ -707,37 +711,19 @@ public class Cmail extends JavaPlugin implements CommandExecutor, TabCompleter, 
             }
         } else if (args.length == 3 && args[0].equalsIgnoreCase("sendpack")) {
             if (sender.hasPermission("cmail.admin")) {
-                java.io.File packsFolder = new java.io.File(getDataFolder(), "packs");
-                if (packsFolder.exists() && packsFolder.isDirectory()) {
-                    java.io.File[] files = packsFolder.listFiles();
-                    if (files != null) {
-                        String currentArg = args[2].toLowerCase();
-                        for (java.io.File file : files) {
-                            if (file.isFile() && file.getName().endsWith(".yml")) {
-                                String packName = file.getName().substring(0, file.getName().length() - 4);
-                                if (packName.toLowerCase().startsWith(currentArg)) {
-                                    suggestions.add(packName);
-                                }
-                            }
-                        }
+                String currentArg = args[2].toLowerCase();
+                for (String packName : PackFiles.names(getDataFolder())) {
+                    if (packName.toLowerCase().startsWith(currentArg)) {
+                        suggestions.add(packName);
                     }
                 }
             }
         } else if (args.length == 2 && args[0].equalsIgnoreCase("savepack")) {
             if (sender.hasPermission("cmail.admin")) {
-                java.io.File packsFolder = new java.io.File(getDataFolder(), "packs");
-                if (packsFolder.exists() && packsFolder.isDirectory()) {
-                    java.io.File[] files = packsFolder.listFiles();
-                    if (files != null) {
-                        String currentArg = args[1].toLowerCase();
-                        for (java.io.File file : files) {
-                            if (file.isFile() && file.getName().endsWith(".yml")) {
-                                String packName = file.getName().substring(0, file.getName().length() - 4);
-                                if (packName.toLowerCase().startsWith(currentArg)) {
-                                    suggestions.add(packName);
-                                }
-                            }
-                        }
+                String currentArg = args[1].toLowerCase();
+                for (String packName : PackFiles.names(getDataFolder())) {
+                    if (packName.toLowerCase().startsWith(currentArg)) {
+                        suggestions.add(packName);
                     }
                 }
             }

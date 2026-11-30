@@ -31,9 +31,19 @@ public class VaultHook {
         return econ.getBalance(player);
     }
 
-    public static void withdraw(Player player, double amount) {
-        if (econ != null) {
-            econ.withdrawPlayer(player, amount);
+    /** 扣款；經濟插件拒絕或沒有連接時回傳 false。 */
+    public static boolean withdraw(Player player, double amount) {
+        if (econ == null) {
+            return false;
         }
+        return econ.withdrawPlayer(player, amount).transactionSuccess();
+    }
+
+    /** 退款（玩家離線也可以）。 */
+    public static boolean deposit(org.bukkit.OfflinePlayer player, double amount) {
+        if (econ == null || amount <= 0) {
+            return false;
+        }
+        return econ.depositPlayer(player, amount).transactionSuccess();
     }
 }
