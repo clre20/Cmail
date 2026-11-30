@@ -325,6 +325,12 @@ text:
       m1: "&c[Cmail] 已取消修改群組內容。"
       m2: "&a[Cmail] 已修改群組中 {n} 封郵件的內容。"
   database:
+    db-migrate-start: "資料庫從 {from} 改成 {to}，正在升級舊資料庫（{source}）並搬移資料…"
+    db-migrate-open-failed: "無法開啟舊資料庫（{source}）：{reason}。請修正連線設定，或把 database.type 改回 {from}"
+    db-state-failed: "無法寫入 database-state.yml：{reason}"
+    db-migrate-skip: "新資料庫的 {table} 已有 {count} 筆資料，不搬移（避免重複）"
+    db-migrate-failed: "搬移 {table} 失敗：{reason}"
+    db-migrate-done: "已搬移 {table}：{count} 筆"
     init:
       m1: "已連接資料庫（{key}：{describe}）"
       m2: "資料庫初始化失敗：{message}"

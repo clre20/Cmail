@@ -52,7 +52,9 @@ public class Cmail extends JavaPlugin implements CommandExecutor, TabCompleter, 
 
         // 有 HttpHub 時由它統一檢查與提醒（先確認插件存在，避免載入不到類別）
         if (httpHubEnabled()) {
-            clre20.httpHub.api.HttpHubAPI.registerUpdateCheck(this, UpdateChecker.REPO, getPluginMeta().getVersion(), "cmail.version", null);
+            if (getConfig().getBoolean("update-checker.check-on-startup", true)) {
+                clre20.httpHub.api.HttpHubAPI.registerUpdateCheck(this, UpdateChecker.REPO, getPluginMeta().getVersion(), "cmail.version", null);
+            }
         } else if (getConfig().getBoolean("update-checker.check-on-startup", true)) {
             updateChecker.check(r -> {
                 if (!r.success() || r.newer()) updateChecker.report(Bukkit.getConsoleSender(), r);

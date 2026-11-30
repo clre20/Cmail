@@ -41,6 +41,7 @@ public class DatabaseManager {
             if (!plugin.getDataFolder().exists()) plugin.getDataFolder().mkdirs();
             SqlStore.Settings settings = SqlStore.Settings.load(plugin,
                     plugin.getConfig().getConfigurationSection("database"), "mails.db", "cmail_");
+            SqlStore.setText((key, vars) -> Msg.t("text.database." + key, vars));
             sql = SqlStore.openAndMigrate(plugin, settings, TABLES, DatabaseManager::schema);
             plugin.getLogger().info(Msg.t("text.database.init.m1", "key", settings.type().key(), "describe", settings.describe()));
         } catch (SQLException e) {

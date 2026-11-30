@@ -41,6 +41,21 @@ import java.util.regex.Pattern;
  */
 public final class SqlStore implements AutoCloseable {
 
+    /** 後台訊息的來源：插件啟動時用 {@link #setText} 接上自己的 messages.yml（鍵見下方 text 呼叫）。 */
+    @FunctionalInterface
+    public interface Text {
+        String get(String key, Object... vars);
+    }
+
+    /** 沒接上時只輸出鍵與變數，不寫死任何顯示文字。 */
+    private static volatile Text text = (key, vars) -> key + " " + java.util.Arrays.toString(vars);
+
+    public static void setText(Text t) {
+        if (t != null) {
+            text = t;
+        }
+    }
+
     public enum Type {
         SQLITE, MYSQL;
 
@@ -152,14 +167,14 @@ public final class SqlStore implements AutoCloseable {
             schema.apply(target);
             if (last != settings.type()) {
                 Settings oldSettings = settings.withType(last);
-                log.info("資料庫設定從 " + last.key() + " 改成 " + settings.type().key() + "，先升級舊資料庫（"
-                        + oldSettings.describe() + "）再搬移資料…");
+                log.info(text.get("db-migrate-start", "from", last.key(), "to", settings.type().key(),
+                        "source", oldSettings.describe()));
                 SqlStore source;
                 try {
                     source = open(oldSettings, tables);
                 } catch (SQLException e) {
-                    throw new SQLException("無法開啟舊的資料庫（" + oldSettings.describe() + "）：" + e.getMessage()
-                            + "。請修正連線設定，或把 database.type 改回 " + last.key(), e);
+                    throw new SQLException(text.get("db-migrate-open-failed", "source", oldSettings.describe(),
+                            "reason", e.getMessage(), "from", last.key()), e);
                 }
                 try (source) {
                     schema.apply(source);
@@ -174,7 +189,7 @@ public final class SqlStore implements AutoCloseable {
         try {
             state.save(stateFile);
         } catch (IOException e) {
-            log.warning("無法寫入 database-state.yml：" + e.getMessage());
+            log.warning(text.get("db-state-failed", "reason", e.getMessage()));
         }
         return target;
     }
@@ -186,7 +201,7 @@ public final class SqlStore implements AutoCloseable {
             }
             long existing = to.count(table);
             if (existing > 0) {
-                log.warning("新資料庫的 " + table + " 已有 " + existing + " 筆資料，略過搬移（避免重複）");
+                log.warning(text.get("db-migrate-skip", "table", table, "count", existing));
                 continue;
             }
             List<String> columns = new ArrayList<>();
@@ -228,11 +243,11 @@ public final class SqlStore implements AutoCloseable {
                     tc.commit();
                 } catch (SQLException e) {
                     tc.rollback();
-                    throw new SQLException("搬移 " + table + " 失敗：" + e.getMessage(), e);
+                    throw new SQLException(text.get("db-migrate-failed", "table", table, "reason", e.getMessage()), e);
                 } finally {
                     tc.setAutoCommit(auto);
                 }
-                log.info("已搬移 " + table + "：" + copied + " 筆");
+                log.info(text.get("db-migrate-done", "table", table, "count", copied));
             }
         }
     }
