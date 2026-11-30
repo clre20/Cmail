@@ -158,7 +158,8 @@ public class DatabaseManager {
                 } catch (Exception e) {
                     org.bukkit.Bukkit.getConsoleSender().sendMessage(Msg.t("text.database.save-mail.m2"));
                     e.printStackTrace();
-                    // 讓呼叫端知道沒寄出（退還附件與費用）
+                    // 讓呼叫端知道沒寄出（退還附件與費用），並讓下次重新確認連線
+                    if (this.sql != null) this.sql.markSuspect();
                     throw new java.util.concurrent.CompletionException(e);
                 }
             }
@@ -325,6 +326,7 @@ public class DatabaseManager {
             }
         } catch (Exception e) {
             plugin.getLogger().warning(Msg.t("text.database.claim-failed", "id", id, "reason", e.getMessage()));
+            if (this.sql != null) this.sql.markSuspect();
             taken.clear();
         }
         return taken;
@@ -437,7 +439,8 @@ public class DatabaseManager {
         } catch (Exception e) {
             org.bukkit.Bukkit.getConsoleSender().sendMessage(Msg.t("text.database.insert-batch.m2", "label", label));
             e.printStackTrace();
-            // 讓呼叫端知道沒寄出（退還附件與費用）
+            // 讓呼叫端知道沒寄出（退還附件與費用），並讓下次重新確認連線
+            if (this.sql != null) this.sql.markSuspect();
             throw new java.util.concurrent.CompletionException(e);
         }
     }
