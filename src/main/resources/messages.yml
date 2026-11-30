@@ -220,7 +220,6 @@ text:
       m3: "&7此頁面顯示郵件剛寄出時的原始附件排版，"
       m4: "&7內容為唯讀狀態，無法修改。"
       m5: "&7返回郵件預覽頁面"
-text:
   main:
     on-enable:
       m1: "&e[Cmail] &a[Vault] 成功連接至經濟系統。"
@@ -257,7 +256,6 @@ text:
       m15: "&e[Cmail] &a已成功發送禮包郵件給全服所有玩家。"
       m16: "&e[Cmail] &a已成功發送禮包郵件給指定玩家。"
       m17: "&e[Cmail] &c此指令只能由玩家在遊戲內執行。"
-text:
   batch:
     misc:
       m1: "&5群發群組"
@@ -326,7 +324,6 @@ text:
     on-chat:
       m1: "&c[Cmail] 已取消修改群組內容。"
       m2: "&a[Cmail] 已修改群組中 {n} 封郵件的內容。"
-text:
   database:
     init:
       m1: "已連接資料庫（{key}：{describe}）"
@@ -374,7 +371,6 @@ text:
       m1: "&e[Cmail] &c[Cleanup] 讀取過期郵件時出錯:"
       m2: "&e[Cmail] &c[Cleanup] 刪除過期郵件時出錯:"
       m3: "&e[Cmail] &a[Cleanup] 成功清理了 {deleted-count} 封過期郵件。"
-text:
   discord:
     get-linked-players:
       m1: "DiscordLink 使用 MySQL，需要 DiscordLink 插件啟用中才能讀取綁定名單"
