@@ -6,7 +6,7 @@
 
     <groupId>clre20</groupId>
     <artifactId>cmail</artifactId>
-    <version>6.8.4</version>
+    <version>6.8.5</version>
     <packaging>jar</packaging>
 
     <name>cmail</name>
