@@ -10,8 +10,11 @@ Cmail 是 Paper 伺服器（1.21.11 ～ 26.x，Java 21 以上）用的虛擬郵�
 * **安全防護機制**：
   * 當玩家在「放入附件」或「編輯禮包」時，若因異常斷線、伺服器重載或非正常關閉選單，系統會自動將所有道具退回玩家背包。若背包空間不足，則會自然掉落於玩家所在的世界座標，防止道具遺失或複製漏洞。
   * 唯讀選單禁止 Shift 點擊與拖曳，附件不會被異常拿出。
+  * 領取附件前會先在背包複本上模擬放入（可疊加的空間也算），放不下時提示還差幾件，不會領到一半。
+  * 郵件寫入資料庫失敗時，附件退回寄件人並退還寄信費用，不會出現「顯示已寄出但東西不見」的情況。
 * **NBT 禮包範本系統**：
   * 管理員可在遊戲內打開 36 格介面，將含有自訂 NBT 數據（如自訂金幣、特殊標籤道具、Lore 武器）擺放完成並進行打包。
+  * 禮包存在 `packs/` 資料夾，名稱可用 `/` 分子資料夾分類（例如 `vip/新手禮包`，最多 3 層）；每段只能用文字、數字、`_`、`-`，無法存到 `packs/` 以外的位置。Tab 補全會列出子資料夾裡的禮包。
   * 支援通過主機或控制台指令（支援以逗號分隔多位玩家名稱）將打包好的禮包範本直接分發給多位玩家。
 * **控制台指令整合**：
   * 提供 `consolesend` 與 `sendpack` 指令，可直接由控制台、RCON 或外部腳本調用以發送郵件與物品。
@@ -21,6 +24,7 @@ Cmail 是 Paper 伺服器（1.21.11 ～ 26.x，Java 21 以上）用的虛擬郵�
   * 群發郵件的附件在資料庫只存一份，玩家領取或管理員單獨修改後才另外存該玩家的那份，玩家很多時資料庫不會跟著倍增。
 * **Vault 經濟整合**：
   * 可啟用發信手續費與附件手續費，並在玩家寄信時顯示扣款確認界面。
+  * 扣款以經濟插件的回應為準：被拒絕（例如餘額在確認期間被花掉）就不寄出，附件退回背包。
 * **發信人自訂**：
   * 系統發送的信件（如禮包、後台信件）之發信人名稱可於 `messages.yml` 中自由配置，支援色彩代碼。
 * **自動清理機制**：
@@ -44,7 +48,7 @@ Cmail 是 Paper 伺服器（1.21.11 ～ 26.x，Java 21 以上）用的虛擬郵�
 | `/cmail admin` | 開啟管理員審查選單 | 僅限玩家 | `cmail.admin` | OP |
 | `/cmail reload` | 重新載入 `config.yml` 與 `messages.yml` | 遊戲內 / 控制台 | `cmail.admin` | OP |
 | `/cmail version` | 查看版本並向 GitHub 檢查更新 | 遊戲內 / 控制台 | `cmail.version` | OP |
-| `/cmail savepack <禮包名稱>` | 在遊戲內打包道具為禮包範本 | 僅限玩家 | `cmail.admin` | OP |
+| `/cmail savepack <禮包名稱>` | 在遊戲內打包道具為禮包範本（可用 `/` 分子資料夾，例如 `vip/新手禮包`） | 僅限玩家 | `cmail.admin` | OP |
 | `/cmail sendpack <玩家1,玩家2,... 或 all 或 link_dc_player 或 online_link_dc_player> <禮包名稱> <訊息>` | 發送禮包範本給指定玩家、全服或所有已綁定 Discord 的玩家 | 遊戲內 / 控制台 | `cmail.admin` | OP |
 | `/cmail consolesend <玩家1,玩家2,... 或 link_dc_player 或 online_link_dc_player> <訊息> [材質:格位:數量]...` | 透過純指令發送特定排列的道具給多位玩家或所有已綁定 Discord 的玩家 | 遊戲內 / 控制台 | 控制台無限制 / `cmail.admin` | OP |
 
@@ -67,6 +71,7 @@ Cmail 是 Paper 伺服器（1.21.11 ～ 26.x，Java 21 以上）用的虛擬郵�
    ```bash
    cmail sendpack playerA,playerB cash_v1 感謝贊助，這是您的禮包。
    ```
+   想分類時可以用子資料夾，例如 `/cmail savepack event/2026/cash_v1`，發送時名稱也一樣寫 `event/2026/cash_v1`。
    或是發送給全服所有玩家（需 cmail.admin 權限、OP 或控制台執行）：
    ```bash
    cmail sendpack all cash_v1 感謝大家的支持，這是全服補償禮包！
@@ -110,7 +115,7 @@ cmail consolesend link_dc_player 綁定獎勵 DIAMOND:0:5
 | `cooldown.enabled`／`seconds` | 寄信冷卻 | `true`／`10` |
 | `economy.enabled`／`cost-send-mail`／`cost-per-attachment` | 寄信費用（需要 Vault）、每個附件加收的費用 | `false`／`10.0`／`5.0` |
 | `expiration.enabled`／`days`／`delete-unread` | 自動清理過期郵件、保留天數、是否連未讀郵件也刪 | `true`／`30`／`false` |
-| `database.type` | `sqlite` 或 `mysql`（改了要重開服；換類型時會自動搬移舊資料） | `sqlite` |
+| `database.type` | `sqlite` 或 `mysql`（改了要重開服；換類型時會自動搬移舊資料；MySQL 斷線時，寫入失敗後下一次存取會立即重新連線） | `sqlite` |
 | `database.sqlite-file`／`database.mysql.*` | SQLite 檔名／MySQL 連線、資料表前綴、連線參數 | `mails.db` |
 
 ## 檢查更新
@@ -133,8 +138,11 @@ Cmail is a virtual mail and gift package plugin for Paper servers (1.21.11 – 2
 * **Anti-Exploit & Safety Mechanisms**:
   * If a player disconnects unexpectedly, the server reloads, or an inventory GUI closes improperly during "Attachment Placement" or "Package Editing," all items are automatically returned to the player's inventory. If the inventory is full, items drop naturally at the player's location, preventing item loss and duplication glitches.
   * Read-only menus block Shift-clicks and dragging, so attachments can't be taken out by accident.
+  * Before claiming, attachments are test-placed into a copy of the inventory (stackable space counts too); if they don't fit, the player is told how many items won't fit and nothing is half-claimed.
+  * If saving the mail to the database fails, the attachments go back to the sender and the sending fee is refunded, so mail never shows as sent while the items are lost.
 * **NBT Package Template System**:
   * Administrators can open a 36-slot GUI in-game, arrange items containing custom NBT data (such as custom currencies, items with custom tags, or lore weapons), and save them as reusable templates.
+  * Packages are stored in the `packs/` folder; names can use `/` for sub-folders (for example `vip/starter`, up to 3 levels). Each part may only contain letters, digits, `_` and `-`, so nothing can be saved outside `packs/`. Tab completion lists packages in sub-folders too.
   * Supports distributing saved package templates directly to multiple players using comma-separated player names via in-game or console commands.
 * **Console Command Integration**:
   * Offers `consolesend` and `sendpack` commands that can be invoked via the server console, RCON, or external scripts to distribute mail and items automatically.
@@ -144,6 +152,7 @@ Cmail is a virtual mail and gift package plugin for Paper servers (1.21.11 – 2
   * Group mail attachments are stored once in the database; a separate copy is stored only after a player claims it or an admin edits that copy, so the database doesn't multiply with player count.
 * **Vault Economy Support**:
   * Optionally configure mail sending fees and attachment fees, complete with a fee confirmation interface when players compose mail.
+  * The economy plugin's answer decides the charge: if it refuses (for example the balance was spent while confirming), the mail isn't sent and the attachments go back to the inventory.
 * **Custom Sender Profiles**:
   * The sender display name for automated mail (such as reward packages or administrative mail) can be customized in `messages.yml` with color code support.
 * **Automated Mail Cleanup**:
@@ -167,7 +176,7 @@ The primary command for this plugin is `/cmail`.
 | `/cmail admin` | Open admin inspection GUI | Player only | `cmail.admin` | OP |
 | `/cmail reload` | Reload `config.yml` and `messages.yml` | In-game / Console | `cmail.admin` | OP |
 | `/cmail version` | Show version and check GitHub for updates | In-game / Console | `cmail.version` | OP |
-| `/cmail savepack <package_name>` | Package inventory items into a gift template in-game | Player only | `cmail.admin` | OP |
+| `/cmail savepack <package_name>` | Package inventory items into a gift template in-game (use `/` for sub-folders, e.g. `vip/starter`) | Player only | `cmail.admin` | OP |
 | `/cmail sendpack <player1,player2...\|all\|link_dc_player\|online_link_dc_player> <package_name> <message>` | Send a package template to specified players, the entire server, or all Discord-linked players | In-game / Console | `cmail.admin` | OP |
 | `/cmail consolesend <player1,player2...\|link_dc_player\|online_link_dc_player> <message> [MATERIAL:SLOT:AMOUNT]...` | Send specific items in designated slots to players via command | In-game / Console | Console unrestricted / `cmail.admin` | OP |
 
@@ -190,6 +199,7 @@ The primary command for this plugin is `/cmail`.
    ```bash
    cmail sendpack playerA,playerB cash_v1 Thank you for your support! Here is your reward package.
    ```
+   To organize packages, use sub-folders, e.g. `/cmail savepack event/2026/cash_v1`, and send with the same name `event/2026/cash_v1`.
    Or send to all players across the server (requires `cmail.admin`, OP, or console):
    ```bash
    cmail sendpack all cash_v1 Thank you for your support, here is server-wide compensation!
