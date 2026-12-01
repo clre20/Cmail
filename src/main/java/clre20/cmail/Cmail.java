@@ -38,6 +38,8 @@ public class Cmail extends JavaPlugin implements CommandExecutor, TabCompleter, 
         this.updateChecker = new UpdateChecker(this);
         this.db = new DatabaseManager(this);
         this.gui = new MailGUI(this);
+        // 上次寫不進資料庫而暫存的附件，放回成寄給本人的郵件
+        Bukkit.getScheduler().runTaskAsynchronously(this, () -> Recovery.importAll(this));
 
         org.bukkit.command.PluginCommand cmd = getCommand("cmail");
         if (cmd != null) {

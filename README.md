@@ -12,6 +12,7 @@ Cmail 是 Paper 伺服器（1.21.11 ～ 26.x，Java 21 以上）用的虛擬郵�
   * 唯讀選單禁止 Shift 點擊與拖曳，附件不會被異常拿出。
   * 領取附件前會先在背包複本上模擬放入（可疊加的空間也算），放不下時提示還差幾件，不會領到一半。
   * 郵件寫入資料庫失敗時，附件退回寄件人並退還寄信費用，不會出現「顯示已寄出但東西不見」的情況。
+  * 寄件人或領取的玩家剛好離線、或插件正在關閉時，寫不進資料庫的附件會暫存到 `recovery/<玩家UUID>/`，1 分鐘後與下次啟動時自動寄回給本人，成功後刪除暫存檔。
 * **NBT 禮包範本系統**：
   * 管理員可在遊戲內打開 36 格介面，將含有自訂 NBT 數據（如自訂金幣、特殊標籤道具、Lore 武器）擺放完成並進行打包。
   * 禮包存在 `packs/` 資料夾，名稱可用 `/` 分子資料夾分類（例如 `vip/新手禮包`，最多 3 層）；每段只能用文字、數字、`_`、`-`，無法存到 `packs/` 以外的位置。Tab 補全會列出子資料夾裡的禮包。
@@ -140,6 +141,7 @@ Cmail is a virtual mail and gift package plugin for Paper servers (1.21.11 – 2
   * Read-only menus block Shift-clicks and dragging, so attachments can't be taken out by accident.
   * Before claiming, attachments are test-placed into a copy of the inventory (stackable space counts too); if they don't fit, the player is told how many items won't fit and nothing is half-claimed.
   * If saving the mail to the database fails, the attachments go back to the sender and the sending fee is refunded, so mail never shows as sent while the items are lost.
+  * If the sender or claiming player is offline, or the plugin is shutting down, attachments that can't be saved to the database are kept in `recovery/<player UUID>/` and mailed back to that player after a minute and on the next start; the file is deleted once that succeeds.
 * **NBT Package Template System**:
   * Administrators can open a 36-slot GUI in-game, arrange items containing custom NBT data (such as custom currencies, items with custom tags, or lore weapons), and save them as reusable templates.
   * Packages are stored in the `packs/` folder; names can use `/` for sub-folders (for example `vip/starter`, up to 3 levels). Each part may only contain letters, digits, `_` and `-`, so nothing can be saved outside `packs/`. Tab completion lists packages in sub-folders too.

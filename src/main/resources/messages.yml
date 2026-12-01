@@ -155,6 +155,8 @@ text:
     claim:
       m1: "&c沒有可以領取的附件（可能已經領過了）。"
       m2: "[Cmail] 領取時離線，附件已退回"
+    # recovery/ 裡暫存的附件寄回本人時的郵件內容（會存進資料庫，不要放色碼）
+    recovered: "[Cmail] 先前寄信或領取失敗時暫存的附件"
     on-close:
       m1: "&a[Cmail] 禮包範本 &e{pack-name} &a打包並存檔成功！"
       m2: "&c[Cmail] 儲存禮包範本時發生錯誤: {message}"
@@ -398,6 +400,12 @@ text:
     returned-prefix: "[退回] "
     # 插件停用時領取中的附件寫不回資料庫（只出現在後台，方便手動補發）
     claim-lost: "插件停用時無法寫回領取中的附件（玩家 {uuid}）：{items}"
+    # 附件寫不進資料庫、玩家又不在線上時，暫存在 recovery/ 資料夾，稍後自動寄回給本人
+    recovery-saved: "附件寫不進資料庫，已暫存到 {file}（玩家 {uuid}），稍後自動寄回。"
+    recovery-restored: "已把 {count} 份暫存的附件寄回給本人。"
+    recovery-retry: "暫存的附件仍寫不進資料庫，1 分鐘後再試：{reason}"
+    # 寄信失敗時經濟插件拒絕退款（只出現在後台，方便手動補回）
+    refund-lost: "寄信失敗，但無法退還寄信費用 {amount}（玩家 {uuid}），請手動補回。"
   version:
     current: "%prefix%&7目前版本: &e{version}"
     checking: "%prefix%&7正在檢查更新…"

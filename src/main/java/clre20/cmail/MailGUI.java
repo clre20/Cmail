@@ -807,7 +807,7 @@ public class MailGUI implements Listener {
                     try {
                         plugin.getDb().saveMailNow(uuid, uuid, Msg.t("text.mail.claim.m2"), items);
                     } catch (Exception e) {
-                        plugin.getLogger().severe(Msg.t("text.status.claim-lost", "uuid", uuid, "items", items));
+                        Recovery.save(plugin, uuid, items);
                     }
                 }
                 return;
@@ -826,8 +826,8 @@ public class MailGUI implements Listener {
                 if (p == null) {
                     // 玩家剛好離線：物品已從郵件取出，放回一封寄給自己的郵件，不會消失
                     plugin.getDb().saveMail(uuid, uuid, Msg.t("text.mail.claim.m2"), items).exceptionally(err -> {
-                        // 連寄給自己都寫不進去：把內容記在後台，方便手動補發
-                        plugin.getLogger().warning(Msg.t("text.status.claim-lost", "uuid", uuid, "items", items.toString()));
+                        // 連寄給自己都寫不進去：暫存成檔案，稍後自動放回
+                        Recovery.save(plugin, uuid, items);
                         return null;
                     });
                     return;
@@ -1198,7 +1198,8 @@ public class MailGUI implements Listener {
     }
 
     /**
-     * 寫入資料庫；成功後才提示寄出。寫入失敗時退還附件與已扣的費用（paid），玩家離線時改寄給自己保存。
+     * 寫入資料庫；成功後才提示寄出。寫入失敗時退還附件與已扣的費用（paid）；
+     * 玩家已離線或插件正在停用時，附件暫存到 recovery/，稍後自動寄回給本人。
      */
     private void sendPendingMail(Player player, PendingMail pending, double paid) {
         UUID senderId = player.getUniqueId();
@@ -1220,6 +1221,13 @@ public class MailGUI implements Listener {
         }
         save.whenComplete((ok, err) -> {
             if (!plugin.isEnabled()) {
+                if (err != null) {
+                    // 停用中不能再排程：附件暫存成檔案，費用嘗試直接退回
+                    Recovery.save(plugin, senderId, pending.attachments());
+                    if (paid > 0 && !VaultHook.deposit(Bukkit.getOfflinePlayer(senderId), paid)) {
+                        plugin.getLogger().warning(Msg.t("text.status.refund-lost", "uuid", senderId, "amount", paid));
+                    }
+                }
                 return;
             }
             Bukkit.getScheduler().runTask(plugin, () -> {
@@ -1227,8 +1235,8 @@ public class MailGUI implements Listener {
                     onSent.run();
                     return;
                 }
-                if (paid > 0) {
-                    VaultHook.deposit(Bukkit.getOfflinePlayer(senderId), paid);
+                if (paid > 0 && !VaultHook.deposit(Bukkit.getOfflinePlayer(senderId), paid)) {
+                    plugin.getLogger().warning(Msg.t("text.status.refund-lost", "uuid", senderId, "amount", paid));
                 }
                 Player p = Bukkit.getPlayer(senderId);
                 if (p != null) {
@@ -1237,8 +1245,7 @@ public class MailGUI implements Listener {
                     playSound(p, "sounds.error", "BLOCK_NOTE_BLOCK_BASS");
                     p.closeInventory();
                 } else {
-                    plugin.getLogger().warning(Msg.t("text.status.claim-lost", "uuid", senderId,
-                            "items", pending.attachments().toString()));
+                    Recovery.save(plugin, senderId, pending.attachments());
                 }
             });
         });
