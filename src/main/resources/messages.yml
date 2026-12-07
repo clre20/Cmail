@@ -21,6 +21,17 @@ gui:
       name: "&b寄送新郵件"
       lore:
         - "&7用法: /mail send [玩家] [文字]"
+    drafts-button:
+      name: "&e草稿箱"
+      lore:
+        - "&7查看存起來還沒寄出的郵件"
+        - "&e點擊開啟"
+    blocklist-button:
+      name: "&c封鎖名單"
+      lore:
+        - "&7被你封鎖的玩家無法寄信給你"
+        - "&7用法: /mail block [玩家]"
+        - "&e點擊管理"
   
   # 收件箱 GUI
   inbox:
@@ -35,6 +46,13 @@ gui:
   # 寄送郵件/附件 GUI
   send:
     title: "&9放入附件 (按確認送出)"
+    # 定時寄送時的標題（{time} = 送達時間）
+    title-scheduled: "&9放入附件 &8(將於 {time} 送達)"
+    draft-button:
+      name: "&e[存成草稿]"
+      lore:
+        - "&7把內容與附件存進草稿箱，之後再寄"
+        - "&7指令: /mail drafts"
     confirm-button:
       name: "&a[確認送出]"
     cancel-button:
@@ -89,12 +107,23 @@ messages:
     - "&a/cmail send all [內容] &7- 發送全服公告與附件 (管理員)"
     - "&a/cmail send link_dc_player [內容] &7- 寄給所有已綁定 Discord 的玩家 (管理員)"
     - "&a/cmail send online_link_dc_player [內容] &7- 寄給已綁定 Discord 且在線上的玩家 (管理員)"
+    - "&a/cmail schedule [時間] [收件者] [內容] &7- 定時寄送，時間如 30m、2h、1d、2026-12-25_20:00"
+    - "&a/cmail drafts &7- 開啟草稿箱"
+    - "&a/cmail block [玩家] &7- 封鎖玩家，對方無法寄信給你"
+    - "&a/cmail unblock [玩家] &7- 解除封鎖"
+    - "&a/cmail blocklist &7- 查看封鎖名單"
+    - "&a/cmail logs &7- 查看管理員操作日誌 (管理員)"
     - "&e================================="
 
 # 其他介面與提示文字
 text:
   mail:
     send-failed: "&c[Cmail] 郵件寫入失敗，附件與寄信費用已退還。"
+    read-gone: "&c[Cmail] 這封郵件已不存在（可能已被刪除或退回）。"
+    return-system: "&c[Cmail] 系統郵件與寄給自己的郵件無法退回。"
+    admin-editing: "&c[Cmail] 這封郵件正在被管理員編輯附件，請稍後再試。"
+    admin-editing-other: "&c[Cmail] &e{player} &c正在編輯這封郵件的附件，請等對方上鎖或關閉介面。"
+    mail-gone: "&c[Cmail] 郵件 #{id} 已不存在（可能已被刪除或退回），已返回總表。"
     get-sender-display-name:
       m1: "未知玩家 ({uuid})"
     get-receiver-display-name:
@@ -109,6 +138,8 @@ text:
       m6: "&7點擊領取所有未讀信件中的附件"
       m7: "&b第 {page} 頁"
       m8: "&e下一頁"
+      # 會被自動清理的郵件顯示剩餘天數
+      expire: "&8將於 {days} 天後自動清除"
     open-mail-read:
       m1: "&9讀取郵件 #{id}"
       m2: "&f信件詳細資訊"
@@ -329,6 +360,11 @@ text:
       m1: "&c[Cmail] 已取消修改群組內容。"
       m2: "&a[Cmail] 已修改群組中 {n} 封郵件的內容。"
   database:
+    get-mail-failed: "讀取郵件 #{id} 失敗：{reason}"
+    due-failed: "查詢排程郵件失敗：{reason}"
+    draft-failed: "草稿讀寫失敗：{reason}"
+    block-failed: "封鎖名單讀寫失敗：{reason}"
+    log-failed: "操作日誌讀寫失敗：{reason}"
     db-migrate-start: "資料庫從 {from} 改成 {to}，正在升級舊資料庫（{source}）並搬移資料…"
     db-migrate-open-failed: "無法開啟舊資料庫（{source}）：{reason}。請修正連線設定，或把 database.type 改回 {from}"
     db-state-failed: "無法寫入 database-state.yml：{reason}"
@@ -393,6 +429,7 @@ text:
     returned: "&c已退回"
     read: "&8已讀"
     unread: "&a未讀"
+    scheduled: "&d排程中 &7({time} 送達)"
     unlocked: "&a可編輯"
     locked: "&c安全鎖鎖定中"
     partial: " &8(已領取部分)"
@@ -416,3 +453,94 @@ text:
     no-release: "GitHub 上還沒有發布版本"
     disabled: "%prefix%&7已在 config.yml 關閉檢查更新（update-checker.check-on-startup）。"
   migrated: "已把 config.yml 裡的文字搬到 messages.yml。"
+  # 管理員總表的篩選與搜尋
+  admin-filter:
+    filter-button: "&b篩選"
+    current: "&7目前: &e{filter}"
+    filter-hint: "&e點擊切換篩選條件"
+    search-button: "&b搜尋"
+    search-current: "&7目前: &e{query}"
+    search-hint: "&e點擊後在聊天欄輸入玩家名稱或內容關鍵字"
+    none: "無"
+    clear-button: "&c清除搜尋"
+    search-prompt: "&e[Cmail] 請在聊天欄輸入要搜尋的玩家名稱或內容關鍵字（輸入 &ccancel &e取消）："
+    search-cancelled: "&c[Cmail] 已取消搜尋。"
+    modes:
+      all: "全部"
+      unclaimed: "附件未領"
+      unread: "未讀"
+      returned: "已退回"
+      scheduled: "排程中"
+  # 管理員操作日誌
+  logs:
+    button: "&d操作日誌"
+    button-hint: "&7查看管理員改附件、刪信、群發等紀錄"
+    title: "&9管理員操作日誌"
+    name: "&f#{id} &e{action}"
+    actor: "&7操作者: &e{actor}"
+    mail: "&7郵件 ID: &f{id}"
+    detail: "&7內容: &f{detail}"
+    time: "&7時間: &7{time}"
+    empty: "&7目前沒有任何紀錄"
+    actions:
+      attach-edit: "修改附件"
+      message-edit: "修改內容"
+      delete: "刪除郵件"
+      batch-message: "修改群組內容"
+      batch-attach: "覆蓋群組附件"
+      batch-delete: "刪除群組郵件"
+      consolesend: "後台寄信"
+      sendpack: "寄送禮包"
+      broadcast: "群發郵件"
+      schedule: "定時寄送"
+  # 定時寄送
+  schedule:
+    usage: "&c用法: /mail schedule [時間] [收件者] [內容]  時間如 30m、2h、1d12h、2026-12-25_20:00"
+    bad-time: "&c[Cmail] 時間格式錯誤或不在範圍內（必須是未來、最多 {max} 天後）。"
+    scheduled: "&a[Cmail] 郵件已排程，將於 &e{time} &a送達。"
+  # 草稿箱
+  drafts:
+    title: "&9草稿箱 &8({count}/{max})"
+    name: "&e草稿 #{id}"
+    target: "&7收件者: &f{target}"
+    message: "&7內容: &f{message}"
+    items: "&7附件數量: &b{count}"
+    deliver-at: "&7預定送達: &d{time}"
+    created: "&7存檔時間: &7{time}"
+    click: "&e點擊取回到寄信介面"
+    empty: "&7草稿箱是空的"
+    target-all: "全服"
+    target-many: "{count} 位玩家"
+    saved: "&a[Cmail] 已存成草稿，使用 /mail drafts 取回。"
+    full: "&c[Cmail] 草稿箱已滿（最多 {max} 份），附件已退回。"
+    save-failed: "&c[Cmail] 草稿存檔失敗，附件已退回。"
+    gone: "&c[Cmail] 這份草稿已不存在。"
+    no-permission: "&c[Cmail] 你已沒有寄送這份草稿的權限，附件已放進一封寄給自己的郵件。"
+    # 存進資料庫，不要放色碼
+    returned-mail: "[Cmail] 無法取回的草稿附件"
+  # 封鎖名單
+  block:
+    title: "&9封鎖名單 &8({count})"
+    entry: "&c{player}"
+    click: "&e點擊解除封鎖"
+    empty: "&a沒有封鎖任何人"
+    usage: "&7用法: /mail block [玩家]、/mail unblock [玩家]"
+    self: "&c[Cmail] 不能封鎖自己。"
+    cooldown: "&c[Cmail] 操作太快了，請稍後再試。"
+    added: "&a[Cmail] 已封鎖 &e{player}&a，對方無法再寄信給你。"
+    already: "&e[Cmail] {player} 已在你的封鎖名單中。"
+    full: "&c[Cmail] 封鎖名單已滿（最多 {max} 人）。"
+    removed: "&a[Cmail] 已解除封鎖 &e{player}&a。"
+    not-blocked: "&e[Cmail] {player} 不在你的封鎖名單中。"
+    you-are-blocked: "&c[Cmail] 對方已封鎖你，無法寄信。"
+    # 放好附件按送出後才發現被封鎖
+    you-are-blocked-refund: "&c[Cmail] 對方已封鎖你，無法寄信。附件與費用已退還。"
+  # 介面共用按鈕
+  extra:
+    prev: "&e上一頁"
+    next: "&e下一頁"
+    page: "&b第 {page} 頁"
+    back: "&7返回"
+  # 即將過期提醒
+  expire:
+    remind: "&e[Cmail] &c你有 {n} 封郵件將在 {days} 天內自動清除，請盡快打開 /mail 領取附件！"

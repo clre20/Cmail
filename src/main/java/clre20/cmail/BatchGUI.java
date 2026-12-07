@@ -229,6 +229,7 @@ public final class BatchGUI implements Listener {
             if (slot == 11 || slot == 13) {
                 boolean onlyClaimed = slot == 13;
                 String batchId = v.batchId();
+                plugin.getDb().addLog(player.getUniqueId(), "batch-delete", -1, batchId + (onlyClaimed ? " (claimed only)" : " (all)"));
                 plugin.getDb().deleteBatch(batchId, onlyClaimed).thenAccept(n -> Bukkit.getScheduler().runTask(plugin, () -> {
                     player.sendMessage(gui.color(Msg.t("text.batch.on-click.m2", "n", n)));
                     if (onlyClaimed) openList(player, batchId, 0);
@@ -258,6 +259,7 @@ public final class BatchGUI implements Listener {
         for (int i = 0; i < 27; i++) v.inventory().setItem(i, null);
         attaching.remove(player.getUniqueId());
         String batchId = v.batchId();
+        plugin.getDb().addLog(player.getUniqueId(), "batch-attach", -1, batchId + (onlyUntouched ? " (untouched only)" : " (all)"));
         plugin.getDb().updateBatchAttachments(batchId, items, onlyUntouched).thenAccept(n ->
                 Bukkit.getScheduler().runTask(plugin, () -> {
                     if (n == 0) {
@@ -332,6 +334,8 @@ public final class BatchGUI implements Listener {
             return;
         }
         if (message.length() > 1000) message = message.substring(0, 1000);
+        if (!player.hasPermission(PERMISSION)) return;
+        plugin.getDb().addLog(id, "batch-message", -1, batchId + ": " + message);
         plugin.getDb().updateBatchMessage(batchId, message).thenAccept(n -> Bukkit.getScheduler().runTask(plugin, () -> {
             if (!player.isOnline()) return;
             player.sendMessage(gui.color(Msg.t("text.batch.on-chat.m2", "n", n)));

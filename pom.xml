@@ -6,7 +6,7 @@
 
     <groupId>clre20</groupId>
     <artifactId>cmail</artifactId>
-    <version>6.8.5</version>
+    <version>6.9.1</version>
     <packaging>jar</packaging>
 
     <name>cmail</name>
@@ -17,6 +17,8 @@
     </properties>
 
     <build>
+        <!-- 輸出檔名固定為 Cmail.jar（不帶版本號） -->
+        <finalName>Cmail</finalName>
         <defaultGoal>clean package</defaultGoal>
         <plugins>
             <plugin>

@@ -30,7 +30,7 @@ public class DatabaseManager {
     }
 
     /** 搬移順序。 */
-    static final List<String> TABLES = List.of("mails", "mail_batches");
+    static final List<String> TABLES = List.of("mails", "mail_batches", "mail_drafts", "mail_blocks", "mail_logs");
 
     /**
      * 開啟資料庫（config.yml 的 database：sqlite 預設，或 mysql）。
@@ -64,6 +64,16 @@ public class DatabaseManager {
         // 6.8.0：群發郵件的附件只存一份；收件人的 items／original_items 是 NULL 時代表「跟群組一樣、還沒動過」
         db.execute("CREATE TABLE IF NOT EXISTS mail_batches (batch_id {key} NOT NULL, items {text})");
         db.createIndex("mail_batches_id", "mail_batches", "batch_id", true);
+        // 6.9.0：定時寄送（timestamp 在未來 = 排程中）、草稿、封鎖名單、管理員操作日誌
+        db.addColumn("mails", "scheduled", "{int} NOT NULL DEFAULT 0");
+        db.createIndex("mails_time", "mails", "`timestamp`", false);
+        db.execute("CREATE TABLE IF NOT EXISTS mail_drafts (id {id}, owner {key} NOT NULL, target {key}, receivers {text}, "
+                + "message {text}, items {text}, deliver_at {int} NOT NULL DEFAULT 0, created {int} NOT NULL DEFAULT 0)");
+        db.createIndex("mail_drafts_owner", "mail_drafts", "owner", false);
+        db.execute("CREATE TABLE IF NOT EXISTS mail_blocks (owner {key} NOT NULL, blocked {key} NOT NULL)");
+        db.createIndex("mail_blocks_pair", "mail_blocks", "owner, blocked", true);
+        db.execute("CREATE TABLE IF NOT EXISTS mail_logs (id {id}, actor {key}, action {key}, mail_id {int}, detail {text}, at {int} NOT NULL DEFAULT 0)");
+        db.createIndex("mail_logs_at", "mail_logs", "at", false);
     }
 
     /** 群組共用的附件（序列化字串）；同一次查詢內用 cache 避免重複讀取。 */
@@ -142,17 +152,23 @@ public class DatabaseManager {
     }
 
     public CompletableFuture<Void> saveMail(UUID sender, UUID receiver, String msg, List<ItemStack> items) {
+        return saveMail(sender, receiver, msg, items, 0L);
+    }
+
+    /** @param deliverAt 送達時間（毫秒）；0 或已過去 = 立即 */
+    public CompletableFuture<Void> saveMail(UUID sender, UUID receiver, String msg, List<ItemStack> items, long deliverAt) {
         return CompletableFuture.runAsync(() -> {
             synchronized (this) {
-                String sql = "INSERT INTO mails (sender, receiver, message, items, original_items, `timestamp`) VALUES (?,?,?,?,?,?)";
+                String sql = "INSERT INTO mails (sender, receiver, message, items, original_items, `timestamp`, scheduled) VALUES (?,?,?,?,?,?,?)";
                 try (PreparedStatement ps = conn().prepareStatement(sql)) {
+                    ps.setInt(7, deliverAt > System.currentTimeMillis() ? 1 : 0);
                     ps.setString(1, sender.toString());
                     ps.setString(2, receiver.toString());
                     ps.setString(3, msg);
                     String serialized = serializeItems(items);
                     ps.setString(4, serialized);
                     ps.setString(5, serialized);
-                    ps.setLong(6, System.currentTimeMillis());
+                    ps.setLong(6, Math.max(System.currentTimeMillis(), deliverAt));
                     ps.executeUpdate();
                     org.bukkit.Bukkit.getConsoleSender().sendMessage(Msg.t("text.database.save-mail.m1", "sender", sender, "receiver", receiver));
                 } catch (Exception e) {
@@ -170,10 +186,12 @@ public class DatabaseManager {
         return CompletableFuture.supplyAsync(() -> {
             synchronized (this) {
                 List<MailData> list = new ArrayList<>();
-                String sql = onlyUnread ? "SELECT * FROM mails WHERE receiver = ? AND is_read = 0 ORDER BY id DESC"
-                        : "SELECT * FROM mails WHERE receiver = ? ORDER BY id DESC";
+                // 排程中（還沒到送達時間）的郵件收件人看不到
+                String sql = onlyUnread ? "SELECT * FROM mails WHERE receiver = ? AND is_read = 0 AND `timestamp` <= ? ORDER BY `timestamp` DESC, id DESC"
+                        : "SELECT * FROM mails WHERE receiver = ? AND `timestamp` <= ? ORDER BY `timestamp` DESC, id DESC";
                 try (PreparedStatement ps = conn().prepareStatement(sql)) {
                     ps.setString(1, receiver.toString());
+                    ps.setLong(2, System.currentTimeMillis());
                     Map<String, String> cache = new HashMap<>();
                     try (ResultSet rs = ps.executeQuery()) {
                         while (rs.next()) {
@@ -250,6 +268,40 @@ public class DatabaseManager {
         });
     }
 
+    /** 只改附件（不讀整張表、不動內容）。 */
+    public CompletableFuture<Void> updateMailItems(int id, List<ItemStack> newItems) {
+        return CompletableFuture.runAsync(() -> {
+            synchronized (this) {
+                try (PreparedStatement ps = conn().prepareStatement("UPDATE mails SET " + PIN_ORIGINAL + ", items = ? WHERE id = ?")) {
+                    ps.setString(1, serializeItems(newItems));
+                    ps.setInt(2, id);
+                    ps.executeUpdate();
+                    org.bukkit.Bukkit.getConsoleSender().sendMessage(Msg.t("text.database.update-mail.m1", "id", id));
+                } catch (Exception e) {
+                    org.bukkit.Bukkit.getConsoleSender().sendMessage(Msg.t("text.database.update-mail.m2", "id", id));
+                    e.printStackTrace();
+                }
+            }
+        });
+    }
+
+    /** 只改內容（不碰附件，避免把剛被領走的附件寫回去）。 */
+    public CompletableFuture<Void> updateMailMessage(int id, String newMsg) {
+        return CompletableFuture.runAsync(() -> {
+            synchronized (this) {
+                try (PreparedStatement ps = conn().prepareStatement("UPDATE mails SET message = ? WHERE id = ?")) {
+                    ps.setString(1, newMsg);
+                    ps.setInt(2, id);
+                    ps.executeUpdate();
+                    org.bukkit.Bukkit.getConsoleSender().sendMessage(Msg.t("text.database.update-mail.m1", "id", id));
+                } catch (Exception e) {
+                    org.bukkit.Bukkit.getConsoleSender().sendMessage(Msg.t("text.database.update-mail.m2", "id", id));
+                    e.printStackTrace();
+                }
+            }
+        });
+    }
+
     /**
      * 原子領取附件：在資料庫鎖內讀出、清空、寫回，回傳實際領到的物品。
      * 只有收件人本人能領；已經被領走的格子不會再給一次（連點、同時開兩個介面都不會重複）。
@@ -269,8 +321,9 @@ public class DatabaseManager {
         return CompletableFuture.supplyAsync(() -> {
             synchronized (this) {
                 List<Integer> ids = new ArrayList<>();
-                try (PreparedStatement ps = conn().prepareStatement("SELECT id FROM mails WHERE receiver = ?")) {
+                try (PreparedStatement ps = conn().prepareStatement("SELECT id FROM mails WHERE receiver = ? AND `timestamp` <= ?")) {
                     ps.setString(1, receiver.toString());
+                    ps.setLong(2, System.currentTimeMillis());
                     try (ResultSet rs = ps.executeQuery()) {
                         while (rs.next()) {
                             ids.add(rs.getInt(1));
@@ -291,9 +344,10 @@ public class DatabaseManager {
 
     private List<ItemStack> claimLocked(int id, UUID receiver, int index) {
         List<ItemStack> taken = new ArrayList<>();
-        try (PreparedStatement ps = conn().prepareStatement("SELECT items, batch_id FROM mails WHERE id = ? AND receiver = ?")) {
+        try (PreparedStatement ps = conn().prepareStatement("SELECT items, batch_id FROM mails WHERE id = ? AND receiver = ? AND `timestamp` <= ?")) {
             ps.setInt(1, id);
             ps.setString(2, receiver.toString());
+            ps.setLong(3, System.currentTimeMillis());
             List<ItemStack> items;
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {
@@ -384,22 +438,31 @@ public class DatabaseManager {
     }
 
     public CompletableFuture<Void> saveBroadcastMail(UUID sender, String msg, List<ItemStack> items) {
+        return saveBroadcastMail(sender, msg, items, 0L);
+    }
+
+    public CompletableFuture<Void> saveBroadcastMail(UUID sender, String msg, List<ItemStack> items, long deliverAt) {
         return CompletableFuture.runAsync(() -> {
             List<UUID> receivers = new ArrayList<>();
             for (org.bukkit.OfflinePlayer target : org.bukkit.Bukkit.getOfflinePlayers()) {
                 receivers.add(target.getUniqueId());
             }
-            insertBatch(sender, receivers, msg, items, Msg.t("text.database.save-broadcast-mail.m1"));
+            insertBatch(sender, receivers, msg, items, Msg.t("text.database.save-broadcast-mail.m1"), deliverAt);
         });
     }
 
     /** 一次寄送同一封郵件給多位收件者 (例如所有已綁定 Discord 的玩家) */
     public CompletableFuture<Void> saveMailToMany(UUID sender, java.util.Collection<UUID> receivers, String msg, List<ItemStack> items) {
-        return CompletableFuture.runAsync(() -> insertBatch(sender, receivers, msg, items, Msg.t("text.database.save-mail-to-many.m1", "receivers", receivers.size())));
+        return saveMailToMany(sender, receivers, msg, items, 0L);
     }
 
-    private synchronized void insertBatch(UUID sender, java.util.Collection<UUID> receivers, String msg, List<ItemStack> items, String label) {
-        String sql = "INSERT INTO mails (sender, receiver, message, items, original_items, `timestamp`, batch_id) VALUES (?,?,?,?,?,?,?)";
+    public CompletableFuture<Void> saveMailToMany(UUID sender, java.util.Collection<UUID> receivers, String msg, List<ItemStack> items, long deliverAt) {
+        return CompletableFuture.runAsync(() -> insertBatch(sender, receivers, msg, items, Msg.t("text.database.save-mail-to-many.m1", "receivers", receivers.size()), deliverAt));
+    }
+
+    private synchronized void insertBatch(UUID sender, java.util.Collection<UUID> receivers, String msg, List<ItemStack> items, String label, long deliverAt) {
+        if (receivers.isEmpty()) return;
+        String sql = "INSERT INTO mails (sender, receiver, message, items, original_items, `timestamp`, batch_id, scheduled) VALUES (?,?,?,?,?,?,?,?)";
         // 群發的郵件共用一個群組編號，管理介面會合併成一包
         String batchId = receivers.size() > 1 ? UUID.randomUUID().toString() : null;
         try {
@@ -416,7 +479,7 @@ public class DatabaseManager {
                     }
                     perRow = null;
                 }
-                long time = System.currentTimeMillis();
+                long time = Math.max(System.currentTimeMillis(), deliverAt);
                 for (UUID receiver : receivers) {
                     ps.setString(1, sender.toString());
                     ps.setString(2, receiver.toString());
@@ -425,6 +488,7 @@ public class DatabaseManager {
                     ps.setString(5, perRow);
                     ps.setLong(6, time);
                     ps.setString(7, batchId);
+                    ps.setInt(8, deliverAt > System.currentTimeMillis() ? 1 : 0);
                     ps.addBatch();
                 }
                 ps.executeBatch();
@@ -703,6 +767,339 @@ public class DatabaseManager {
                     org.bukkit.Bukkit.getConsoleSender().sendMessage(Msg.t("text.database.cleanup-expired-mails.m3", "deleted-count", deletedCount));
                 }
                 return deletedCount;
+            }
+        });
+    }
+
+    // ---------- 單封、排程、過期 ----------
+
+    /** 只讀一封（管理員預覽用，不讀整張表）；找不到回 null。 */
+    public CompletableFuture<MailData> getMail(int id) {
+        return CompletableFuture.supplyAsync(() -> {
+            synchronized (this) {
+                try (PreparedStatement ps = conn().prepareStatement("SELECT * FROM mails WHERE id = ?")) {
+                    ps.setInt(1, id);
+                    Map<String, String> cache = new HashMap<>();
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) return null;
+                        return new MailData(rs.getInt("id"), UUID.fromString(rs.getString("sender")),
+                                UUID.fromString(rs.getString("receiver")), rs.getString("message"),
+                                deserializeItems(rowItems(rs, cache)), deserializeItems(rowOriginal(rs, cache)),
+                                rs.getLong("timestamp"), rs.getInt("is_read") == 1,
+                                rs.getString("batch_id"), rs.getInt("returned") == 1);
+                    }
+                } catch (Exception e) {
+                    plugin.getLogger().warning(Msg.t("text.database.get-mail-failed", "id", id, "reason", e.getMessage()));
+                    return null;
+                }
+            }
+        });
+    }
+
+    /** 送達時間落在 (from, to] 的排程郵件收件人（送達時通知線上玩家）。 */
+    public CompletableFuture<java.util.Set<UUID>> dueReceivers(long from, long to) {
+        return CompletableFuture.supplyAsync(() -> {
+            synchronized (this) {
+                java.util.Set<UUID> set = new java.util.HashSet<>();
+                try (PreparedStatement ps = conn().prepareStatement(
+                        "SELECT DISTINCT receiver FROM mails WHERE scheduled = 1 AND `timestamp` > ? AND `timestamp` <= ?")) {
+                    ps.setLong(1, from);
+                    ps.setLong(2, to);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            try {
+                                set.add(UUID.fromString(rs.getString(1)));
+                            } catch (IllegalArgumentException ignored) {
+                            }
+                        }
+                    }
+                } catch (SQLException e) {
+                    plugin.getLogger().warning(Msg.t("text.database.due-failed", "reason", e.getMessage()));
+                }
+                return set;
+            }
+        });
+    }
+
+    /** 寄出時間落在 [from, to) 的郵件數（即將過期提醒；只算已送達的）。 */
+    public CompletableFuture<Integer> countExpiring(UUID receiver, long from, long to) {
+        return CompletableFuture.supplyAsync(() -> {
+            synchronized (this) {
+                try (PreparedStatement ps = conn().prepareStatement(
+                        "SELECT COUNT(*) FROM mails WHERE receiver = ? AND `timestamp` >= ? AND `timestamp` < ?")) {
+                    ps.setString(1, receiver.toString());
+                    ps.setLong(2, from);
+                    ps.setLong(3, to);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        return rs.next() ? rs.getInt(1) : 0;
+                    }
+                } catch (SQLException e) {
+                    return 0;
+                }
+            }
+        });
+    }
+
+    // ---------- 草稿 ----------
+
+    public record Draft(int id, UUID owner, String target, List<UUID> receivers, String message,
+                        List<ItemStack> items, long deliverAt, long created) {}
+
+    private static String joinUuids(java.util.Collection<UUID> ids) {
+        StringBuilder sb = new StringBuilder();
+        for (UUID u : ids) {
+            if (sb.length() > 0) sb.append(',');
+            sb.append(u);
+        }
+        return sb.toString();
+    }
+
+    private static List<UUID> splitUuids(String s) {
+        List<UUID> out = new ArrayList<>();
+        if (s == null || s.isEmpty()) return out;
+        for (String part : s.split(",")) {
+            try {
+                out.add(UUID.fromString(part.trim()));
+            } catch (IllegalArgumentException ignored) {
+            }
+        }
+        return out;
+    }
+
+    /** 存一份草稿；超過上限回傳 false（呼叫端把物品還給玩家）。失敗時拋出例外。 */
+    public CompletableFuture<Boolean> saveDraft(UUID owner, String target, java.util.Collection<UUID> receivers, String message,
+                                                List<ItemStack> items, long deliverAt, int max) {
+        return CompletableFuture.supplyAsync(() -> {
+            synchronized (this) {
+                try {
+                    try (PreparedStatement c = conn().prepareStatement("SELECT COUNT(*) FROM mail_drafts WHERE owner = ?")) {
+                        c.setString(1, owner.toString());
+                        try (ResultSet rs = c.executeQuery()) {
+                            if (rs.next() && rs.getInt(1) >= max) return false;
+                        }
+                    }
+                    try (PreparedStatement ps = conn().prepareStatement(
+                            "INSERT INTO mail_drafts (owner, target, receivers, message, items, deliver_at, created) VALUES (?,?,?,?,?,?,?)")) {
+                        ps.setString(1, owner.toString());
+                        ps.setString(2, target);
+                        ps.setString(3, joinUuids(receivers));
+                        ps.setString(4, message);
+                        ps.setString(5, serializeItems(items));
+                        ps.setLong(6, deliverAt);
+                        ps.setLong(7, System.currentTimeMillis());
+                        ps.executeUpdate();
+                    }
+                    return true;
+                } catch (Exception e) {
+                    if (this.sql != null) this.sql.markSuspect();
+                    throw new java.util.concurrent.CompletionException(e);
+                }
+            }
+        });
+    }
+
+    public CompletableFuture<List<Draft>> getDrafts(UUID owner) {
+        return CompletableFuture.supplyAsync(() -> {
+            synchronized (this) {
+                List<Draft> list = new ArrayList<>();
+                try (PreparedStatement ps = conn().prepareStatement("SELECT * FROM mail_drafts WHERE owner = ? ORDER BY id DESC")) {
+                    ps.setString(1, owner.toString());
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) list.add(readDraft(rs));
+                    }
+                } catch (Exception e) {
+                    plugin.getLogger().warning(Msg.t("text.database.draft-failed", "reason", e.getMessage()));
+                }
+                return list;
+            }
+        });
+    }
+
+    /** 取出並刪除草稿（原子；同一份草稿只會被取出一次）。不是本人的或不存在回 null。 */
+    public CompletableFuture<Draft> takeDraft(int id, UUID owner) {
+        return CompletableFuture.supplyAsync(() -> {
+            synchronized (this) {
+                try {
+                    Draft d;
+                    try (PreparedStatement ps = conn().prepareStatement("SELECT * FROM mail_drafts WHERE id = ? AND owner = ?")) {
+                        ps.setInt(1, id);
+                        ps.setString(2, owner.toString());
+                        try (ResultSet rs = ps.executeQuery()) {
+                            if (!rs.next()) return null;
+                            d = readDraft(rs);
+                        }
+                    }
+                    try (PreparedStatement del = conn().prepareStatement("DELETE FROM mail_drafts WHERE id = ? AND owner = ?")) {
+                        del.setInt(1, id);
+                        del.setString(2, owner.toString());
+                        if (del.executeUpdate() != 1) return null;
+                    }
+                    return d;
+                } catch (Exception e) {
+                    plugin.getLogger().warning(Msg.t("text.database.draft-failed", "reason", e.getMessage()));
+                    if (this.sql != null) this.sql.markSuspect();
+                    return null;
+                }
+            }
+        });
+    }
+
+    private Draft readDraft(ResultSet rs) throws Exception {
+        return new Draft(rs.getInt("id"), UUID.fromString(rs.getString("owner")), rs.getString("target"),
+                splitUuids(rs.getString("receivers")), rs.getString("message"), deserializeItems(rs.getString("items")),
+                rs.getLong("deliver_at"), rs.getLong("created"));
+    }
+
+    // ---------- 封鎖名單 ----------
+
+    /** @return 1 = 新增、0 = 本來就有、-1 = 超過上限 */
+    public CompletableFuture<Integer> addBlock(UUID owner, UUID blocked, int max) {
+        return CompletableFuture.supplyAsync(() -> {
+            synchronized (this) {
+                try {
+                    if (isBlockedLocked(owner, blocked)) return 0;
+                    try (PreparedStatement c = conn().prepareStatement("SELECT COUNT(*) FROM mail_blocks WHERE owner = ?")) {
+                        c.setString(1, owner.toString());
+                        try (ResultSet rs = c.executeQuery()) {
+                            if (rs.next() && rs.getInt(1) >= max) return -1;
+                        }
+                    }
+                    try (PreparedStatement ps = conn().prepareStatement("INSERT INTO mail_blocks (owner, blocked) VALUES (?,?)")) {
+                        ps.setString(1, owner.toString());
+                        ps.setString(2, blocked.toString());
+                        ps.executeUpdate();
+                    }
+                    return 1;
+                } catch (SQLException e) {
+                    plugin.getLogger().warning(Msg.t("text.database.block-failed", "reason", e.getMessage()));
+                    return 0;
+                }
+            }
+        });
+    }
+
+    public CompletableFuture<Boolean> removeBlock(UUID owner, UUID blocked) {
+        return CompletableFuture.supplyAsync(() -> {
+            synchronized (this) {
+                try (PreparedStatement ps = conn().prepareStatement("DELETE FROM mail_blocks WHERE owner = ? AND blocked = ?")) {
+                    ps.setString(1, owner.toString());
+                    ps.setString(2, blocked.toString());
+                    return ps.executeUpdate() > 0;
+                } catch (SQLException e) {
+                    plugin.getLogger().warning(Msg.t("text.database.block-failed", "reason", e.getMessage()));
+                    return false;
+                }
+            }
+        });
+    }
+
+    public CompletableFuture<List<UUID>> getBlocks(UUID owner) {
+        return CompletableFuture.supplyAsync(() -> {
+            synchronized (this) {
+                List<UUID> list = new ArrayList<>();
+                try (PreparedStatement ps = conn().prepareStatement("SELECT blocked FROM mail_blocks WHERE owner = ?")) {
+                    ps.setString(1, owner.toString());
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            try {
+                                list.add(UUID.fromString(rs.getString(1)));
+                            } catch (IllegalArgumentException ignored) {
+                            }
+                        }
+                    }
+                } catch (SQLException e) {
+                    plugin.getLogger().warning(Msg.t("text.database.block-failed", "reason", e.getMessage()));
+                }
+                return list;
+            }
+        });
+    }
+
+    /** owner 是否封鎖了 sender。 */
+    public CompletableFuture<Boolean> isBlocked(UUID owner, UUID sender) {
+        return CompletableFuture.supplyAsync(() -> {
+            synchronized (this) {
+                try {
+                    return isBlockedLocked(owner, sender);
+                } catch (SQLException e) {
+                    return false;
+                }
+            }
+        });
+    }
+
+    private boolean isBlockedLocked(UUID owner, UUID sender) throws SQLException {
+        try (PreparedStatement ps = conn().prepareStatement("SELECT 1 FROM mail_blocks WHERE owner = ? AND blocked = ?")) {
+            ps.setString(1, owner.toString());
+            ps.setString(2, sender.toString());
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        }
+    }
+
+    // ---------- 管理員操作日誌 ----------
+
+    public record LogEntry(int id, UUID actor, String action, int mailId, String detail, long at) {}
+
+    public void addLog(UUID actor, String action, int mailId, String detail) {
+        String d = detail == null ? "" : (detail.length() > 500 ? detail.substring(0, 500) : detail);
+        CompletableFuture.runAsync(() -> {
+            synchronized (this) {
+                try (PreparedStatement ps = conn().prepareStatement(
+                        "INSERT INTO mail_logs (actor, action, mail_id, detail, at) VALUES (?,?,?,?,?)")) {
+                    ps.setString(1, actor.toString());
+                    ps.setString(2, action);
+                    ps.setInt(3, mailId);
+                    ps.setString(4, d);
+                    ps.setLong(5, System.currentTimeMillis());
+                    ps.executeUpdate();
+                } catch (SQLException e) {
+                    plugin.getLogger().warning(Msg.t("text.database.log-failed", "reason", e.getMessage()));
+                }
+            }
+        });
+    }
+
+    /** 一頁日誌（新的在前）；多讀一筆用來判斷有沒有下一頁。 */
+    public CompletableFuture<List<LogEntry>> getLogs(int offset, int limit) {
+        return CompletableFuture.supplyAsync(() -> {
+            synchronized (this) {
+                List<LogEntry> list = new ArrayList<>();
+                try (PreparedStatement ps = conn().prepareStatement("SELECT * FROM mail_logs ORDER BY id DESC LIMIT ? OFFSET ?")) {
+                    ps.setInt(1, limit);
+                    ps.setInt(2, offset);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            UUID actor;
+                            try {
+                                actor = UUID.fromString(rs.getString("actor"));
+                            } catch (Exception ex) {
+                                actor = new UUID(0L, 0L);
+                            }
+                            list.add(new LogEntry(rs.getInt("id"), actor, rs.getString("action"), rs.getInt("mail_id"),
+                                    rs.getString("detail"), rs.getLong("at")));
+                        }
+                    }
+                } catch (SQLException e) {
+                    plugin.getLogger().warning(Msg.t("text.database.log-failed", "reason", e.getMessage()));
+                }
+                return list;
+            }
+        });
+    }
+
+    /** 刪除超過保留天數的日誌。 */
+    public CompletableFuture<Integer> cleanupLogs(int days) {
+        return CompletableFuture.supplyAsync(() -> {
+            synchronized (this) {
+                try (PreparedStatement ps = conn().prepareStatement("DELETE FROM mail_logs WHERE at < ?")) {
+                    ps.setLong(1, System.currentTimeMillis() - days * 24L * 3600L * 1000L);
+                    return ps.executeUpdate();
+                } catch (SQLException e) {
+                    plugin.getLogger().warning(Msg.t("text.database.log-failed", "reason", e.getMessage()));
+                    return 0;
+                }
             }
         });
     }

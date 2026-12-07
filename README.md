@@ -30,6 +30,12 @@ Cmail 是 Paper 伺服器（1.21.11 ～ 26.x，Java 21 以上）用的虛擬郵�
   * 系統發送的信件（如禮包、後台信件）之發信人名稱可於 `messages.yml` 中自由配置，支援色彩代碼。
 * **自動清理機制**：
   * 定時自動清理過期郵件，可設定保留天數及是否清理未讀/含附件郵件。
+  * 收件箱會顯示每封信還剩幾天被清除；會清掉未領附件時，玩家登入會收到「即將過期」提醒。
+* **定時寄送**：`/cmail schedule 2h Steve 活動獎勵`，到時間才出現在收件箱，送達時通知線上玩家。
+* **草稿箱**：寄信介面按「存成草稿」把內容與附件存起來，之後從 `/cmail drafts` 取回再寄。
+* **封鎖名單**：`/cmail block <玩家>` 後對方無法寄信給你（管理員不受限）。
+* **內容限制**：郵件內容最長 `message.max-length` 字；`&` 色碼需要 `cmail.color` 權限（預設 OP），避免玩家寄出亂碼字、隱形字。
+* **管理員後台強化**：總表可篩選（全部／附件未領／未讀／已退回／排程中）與搜尋（玩家名稱或內容關鍵字），並有操作日誌記錄改附件、刪信、群發等動作，日誌會依保留天數自動清除。
 * **DiscordLink 整合 (`link_dc_player` / `online_link_dc_player`)**：
   * 收件者填入 `link_dc_player`，即可一次寄信給所有已綁定 Discord 的玩家。
   * 收件者填入 `online_link_dc_player`，則只寄給已綁定 Discord 且目前在線上的玩家 (`link_dc_player` 的升級版，適合線上活動獎勵)。
@@ -46,6 +52,11 @@ Cmail 是 Paper 伺服器（1.21.11 ～ 26.x，Java 21 以上）用的虛擬郵�
 | `/cmail` 或 `/cmail mail` | 開啟個人收件箱 GUI | 僅限玩家 | `cmail.use` | 所有人 |
 | `/cmail send <玩家 或 all 或 link_dc_player 或 online_link_dc_player> <訊息>` | 撰寫郵件並開啟附件放置 GUI（`all` 發給全服、`link_dc_player` 發給所有已綁定 Discord 的玩家、`online_link_dc_player` 發給已綁定 Discord 且在線上的玩家） | 僅限玩家 | `all` / `link_dc_player` / `online_link_dc_player` 需 `cmail.admin` / 普通為 `cmail.use` | 所有人 |
 | `/cmail help` | 顯示指令說明清單 | 遊戲內 / 控制台 | `cmail.use` | 所有人 |
+| `/cmail schedule <時間> <收件者> <訊息>` | 定時寄送，時間如 `30m`、`2h`、`1d12h`、`2026-12-25_20:00` | 僅限玩家 | `cmail.schedule`（全服、Discord 對象另需 `cmail.admin`） | OP |
+| `/cmail drafts` | 開啟草稿箱 | 僅限玩家 | `cmail.use` | 所有人 |
+| `/cmail block <玩家>` / `/cmail unblock <玩家>` | 封鎖、解除封鎖寄件人 | 僅限玩家 | `cmail.use` | 所有人 |
+| `/cmail blocklist` | 開啟封鎖名單（點擊解除） | 僅限玩家 | `cmail.use` | 所有人 |
+| `/cmail logs` | 開啟管理員操作日誌 | 僅限玩家 | `cmail.admin` | OP |
 | `/cmail admin` | 開啟管理員審查選單 | 僅限玩家 | `cmail.admin` | OP |
 | `/cmail reload` | 重新載入 `config.yml` 與 `messages.yml` | 遊戲內 / 控制台 | `cmail.admin` | OP |
 | `/cmail version` | 查看版本並向 GitHub 檢查更新 | 遊戲內 / 控制台 | `cmail.version` | OP |
@@ -159,6 +170,12 @@ Cmail is a virtual mail and gift package plugin for Paper servers (1.21.11 – 2
   * The sender display name for automated mail (such as reward packages or administrative mail) can be customized in `messages.yml` with color code support.
 * **Automated Mail Cleanup**:
   * Periodically purges expired mail according to configured retention periods, with options to preserve or clear unread mail and mail with unclaimed attachments.
+  * The inbox shows how many days each mail has left; when unclaimed attachments would be purged, players get an expiry reminder on login.
+* **Scheduled Mail**: `/cmail schedule 2h Steve Event reward` — the mail appears in the inbox at the set time and online players are notified.
+* **Drafts**: "Save as draft" in the send GUI stores the text and attachments; restore them later from `/cmail drafts`.
+* **Block List**: after `/cmail block <player>` that player can no longer mail you (admins are exempt).
+* **Message Limits**: mail text is capped at `message.max-length`; `&` color codes need `cmail.color` (OP by default) so players cannot send obfuscated or invisible text.
+* **Admin Panel Upgrades**: filter (all / unclaimed / unread / returned / scheduled) and search (player name or keyword), plus an action log of attachment edits, deletions and mass mailings, pruned after the retention period.
 * **DiscordLink Integration (`link_dc_player` / `online_link_dc_player`)**:
   * Specify `link_dc_player` as the recipient to broadcast mail to all players with linked Discord accounts simultaneously.
   * Specify `online_link_dc_player` to send only to Discord-linked players who are currently online (an upgraded `link_dc_player`, ideal for live event rewards).
@@ -175,6 +192,11 @@ The primary command for this plugin is `/cmail`.
 | `/cmail` or `/cmail mail` | Open personal mailbox GUI | Player only | `cmail.use` | Everyone |
 | `/cmail send <player\|all\|link_dc_player\|online_link_dc_player> <message>` | Compose mail and open attachment placement GUI (`all` for all players, `link_dc_player` for all Discord-linked players, `online_link_dc_player` for online Discord-linked players) | Player only | `all` / `link_dc_player` / `online_link_dc_player` require `cmail.admin` / Standard: `cmail.use` | Everyone |
 | `/cmail help` | Display command help list | In-game / Console | `cmail.use` | Everyone |
+| `/cmail schedule <time> <recipient> <message>` | Schedule a mail, time like `30m`, `2h`, `1d12h`, `2026-12-25_20:00` | Player only | `cmail.schedule` (all / Discord targets also need `cmail.admin`) | OP |
+| `/cmail drafts` | Open the drafts box | Player only | `cmail.use` | Everyone |
+| `/cmail block <player>` / `/cmail unblock <player>` | Block / unblock a sender | Player only | `cmail.use` | Everyone |
+| `/cmail blocklist` | Open the block list (click to unblock) | Player only | `cmail.use` | Everyone |
+| `/cmail logs` | Open the admin action log | Player only | `cmail.admin` | OP |
 | `/cmail admin` | Open admin inspection GUI | Player only | `cmail.admin` | OP |
 | `/cmail reload` | Reload `config.yml` and `messages.yml` | In-game / Console | `cmail.admin` | OP |
 | `/cmail version` | Show version and check GitHub for updates | In-game / Console | `cmail.version` | OP |

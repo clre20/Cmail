@@ -58,6 +58,36 @@ expiration:
   enabled: true
   days: 30 # 保留天數
   delete-unread: false # 是否連未讀信件也刪除 (預設為 false，僅清理已讀信件)
+  # 即將過期提醒（只有 delete-unread: true 時才會有附件被清掉，才會提醒）
+  remind:
+    enabled: true
+    days-before: 3 # 過期前幾天開始在登入時提醒
+
+# 郵件內容
+message:
+  # 內容最多幾個字（超過會截斷）
+  max-length: 256
+
+# 定時寄送 /mail schedule（權限 cmail.schedule）
+schedule:
+  # 最多能排幾天後
+  max-days: 365
+
+# 草稿箱 /mail drafts
+drafts:
+  # 每位玩家最多幾份草稿（草稿含附件，不會自動刪除）
+  max-per-player: 10
+
+# 封鎖名單 /mail block（管理員寄信不受限）
+block-list:
+  enabled: true
+  # 每位玩家最多封鎖幾人
+  max-entries: 100
+
+# 管理員操作日誌 /mail logs
+admin-log:
+  # 保留天數（每天自動清除更舊的紀錄）
+  retention-days: 30
 
 # 資料庫
 database:
